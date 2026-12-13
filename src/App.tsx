@@ -1152,6 +1152,72 @@ function setAnnouncementFont(
   context.letterSpacing = "0.04em";
 }
 
+function layoutAnnouncementEnDashes(context: CanvasRenderingContext2D, text: string) {
+  if (!text.includes("–")) return null;
+
+  const alignment = context.textAlign;
+  context.textAlign = "left";
+  const hyphen = context.measureText("-");
+  const enDash = context.measureText("–");
+  context.textAlign = alignment;
+
+  const leftPadding = enDash.actualBoundingBoxLeft - hyphen.actualBoundingBoxLeft;
+  const rightPadding = hyphen.width - hyphen.actualBoundingBoxRight
+    - (enDash.width - enDash.actualBoundingBoxRight);
+  const segments = text.split(/(–)/u);
+  const advances = segments.map((segment) =>
+    segment === "–" ? enDash.width : context.measureText(segment).width
+  );
+
+  let width = 0;
+  const parts = segments.flatMap((segment, index) => {
+    if (!segment) return [];
+
+    let before = 0;
+    let after = 0;
+    if (segment === "–") {
+      // Include the kerning that the short hyphen has with its neighbors.
+      const left = context.measureText(`${segments[index - 1]}-`).width - advances[index - 1] - hyphen.width;
+      const right = context.measureText(`-${segments[index + 1]}`).width - advances[index + 1] - hyphen.width;
+      before = Math.max(0, leftPadding + left);
+      after = Math.max(0, rightPadding + right);
+    }
+    const offset = width + before;
+    width = offset + advances[index] + after;
+    return [{ text: segment, offset }];
+  });
+  return { parts, width };
+}
+
+function measureAnnouncementText(context: CanvasRenderingContext2D, text: string) {
+  return layoutAnnouncementEnDashes(context, text)?.width ?? context.measureText(text).width;
+}
+
+function drawAnnouncementText(
+  context: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth?: number,
+) {
+  const layout = layoutAnnouncementEnDashes(context, text);
+  if (!layout) {
+    context.fillText(text, x, y, maxWidth);
+    return;
+  }
+
+  const alignmentOffset = context.textAlign === "center" ? layout.width / 2 : 0;
+  const scale = maxWidth === undefined ? 1 : Math.min(1, maxWidth / layout.width);
+  context.save();
+  context.translate(x, y);
+  context.scale(scale, 1);
+  context.textAlign = "left";
+  for (const part of layout.parts) {
+    context.fillText(part.text, part.offset - alignmentOffset, 0);
+  }
+  context.restore();
+}
+
 function fitAnnouncementFontToLongestWord(
   context: CanvasRenderingContext2D,
   text: string,
@@ -1163,7 +1229,7 @@ function fitAnnouncementFontToLongestWord(
   const words = text.split(/\s+/).filter(Boolean);
   for (let size = maxSize; size >= minSize; size -= 1) {
     setAnnouncementFont(context, weight, size);
-    if (words.every((word) => context.measureText(word).width <= maxWidth)) {
+    if (words.every((word) => measureAnnouncementText(context, word) <= maxWidth)) {
       return size;
     }
   }
@@ -1180,7 +1246,7 @@ function breakLongWord(
 
   for (const character of Array.from(word)) {
     const candidate = `${part}${character}`;
-    if (part && context.measureText(candidate).width > maxWidth) {
+    if (part && measureAnnouncementText(context, candidate) > maxWidth) {
       parts.push(part);
       part = character;
     } else {
@@ -1208,13 +1274,13 @@ function wrapCanvasText(
 
     let line = "";
     for (const word of words) {
-      const wordParts = context.measureText(word).width > maxWidth
+      const wordParts = measureAnnouncementText(context, word) > maxWidth
         ? breakLongWord(context, word, maxWidth)
         : [word];
 
       for (const wordPart of wordParts) {
         const candidate = line ? `${line} ${wordPart}` : wordPart;
-        if (line && context.measureText(candidate).width > maxWidth) {
+        if (line && measureAnnouncementText(context, candidate) > maxWidth) {
           lines.push(line);
           line = wordPart;
         } else {
@@ -1245,7 +1311,7 @@ function drawLineBlock(
 ) {
   let y = top;
   for (const line of lines) {
-    if (line) context.fillText(line, x, y);
+    if (line) drawAnnouncementText(context, line, x, y);
     y += line ? lineHeight : lineHeight * 0.68;
   }
 }
@@ -1376,7 +1442,8 @@ function drawAnnouncementTitleSlide(
   );
 
   setAnnouncementFont(context, 700, smallSize);
-  context.fillText(
+  drawAnnouncementText(
+    context,
     (form.subtitleBold || ANNOUNCEMENT_PLACEHOLDERS.subtitleBold).toUpperCase(),
     width * layout.lowerX,
     height * layout.lowerBoldY,
@@ -1491,10 +1558,6 @@ function getAnnouncementBodyLayout(
   headlineSize: number,
 ) {
   const plain = getPlainAnnouncementText(value);
-  const measure = (text: string, weight: 300 | 700, size: number) => {
-    setAnnouncementFont(context, weight, size);
-    return context.measureText(text).width;
-  };
 
   function layoutAtSize(size: number) {
     if (plain !== null) {
@@ -1512,7 +1575,15 @@ function getAnnouncementBodyLayout(
     }
 
     const layout = layoutAnnouncementText(
-      value, maxWidth, size, Math.round(headlineSize * size / 30), measure,
+      value, maxWidth, size, Math.round(headlineSize * size / 30),
+      (text, weight, size) => {
+        setAnnouncementFont(context, weight, size);
+        return measureAnnouncementText(context, text);
+      },
+      (text) => {
+        setAnnouncementFont(context, 300, size);
+        return context.measureText(text).width;
+      },
     );
     return {
       height: layout.height,
@@ -1526,8 +1597,8 @@ function getAnnouncementBodyLayout(
           let runX = x + line.inset;
           for (const run of line.runs) {
             setAnnouncementFont(context, run.weight, line.size);
-            context.fillText(run.text, runX, textY);
-            runX += context.measureText(run.text).width;
+            drawAnnouncementText(context, run.text, runX, textY);
+            runX += measureAnnouncementText(context, run.text);
           }
           y += line.height;
         }

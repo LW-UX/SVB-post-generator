@@ -144,10 +144,11 @@ export function layoutAnnouncementText(
   bodySize: number,
   headingSize: number,
   measure: (text: string, weight: Weight, size: number) => number,
+  measureMarker = (text: string) => measure(text, 300, bodySize),
 ) {
   const lines: Line[] = [];
   const blocks = getTextBlocks(announcementTextDocument(value), (markers) =>
-    markers.reduce((width, marker) => Math.max(width, measure(marker, 300, bodySize)), 0) + bodySize * 0.28
+    markers.reduce((width, marker) => Math.max(width, measureMarker(marker)), 0) + bodySize * 0.28
   );
   for (const block of blocks) {
     const size = block.heading ? headingSize : bodySize;
