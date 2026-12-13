@@ -8,7 +8,7 @@ Browserbasierter Generator für markenkonforme Fußballgrafiken und allgemeine A
 - übergeordnete Auswahl zwischen Fußball und allgemeinen Vereinsbeiträgen
 - allgemeine Ankündigungen mit eigener Titelseite in allen vier Formaten
 - A4-Mitgliedsurkunden als PDF mit Name, Vereinsjahren, Singular/Plural und automatischer Formulierung „langjährige Treue“ ab vier Jahren
-- ein- oder zweiseitige 4:5-Ankündigungen mit nahtlosem Hintergrund, Seitenvorschau und gemeinsamem Export beider PNG-Dateien
+- ein- oder zweiseitige 4:5-Ankündigungen mit nahtlosem Hintergrund, Seitenvorschau und separatem PNG-Download pro Seite
 - frei editierbare Titel-, Unterzeilen-, Headline-, Fließtext- und Disclaimer-Felder
 - automatischer Textumbruch und dynamische Verkleinerung langer Fließtexte von 30 px bis 20 px
 - Instagram Post, 4:5 (1080 × 1350; Export 2160 × 2700)
@@ -25,7 +25,7 @@ Browserbasierter Generator für markenkonforme Fußballgrafiken und allgemeine A
 - fest hinterlegte Spielpläne der 1. und 2. Mannschaft für die Saison 2026/27 mit automatischer Übernahme von Spieltag, Datum, Uhrzeit, Spielstätte und Adresse
 - sitzungsweise gemerkte Korrekturen an den vorausgefüllten Spieldaten; Zurücksetzen oder Neuladen stellt die hinterlegten Werte wieder her
 - alternativer lokaler Upload für eigene Gegnerlogos
-- Gegnerlogos in SVB-Blau und Weiß mit eigenen Weißvarianten für ausgewählte Vereine
+- Gegnerlogos in SVB-Blau und Weiß mit eigener Weißvariante für jedes Katalogwappen
 - lokaler Hintergrundbild-Editor für Ergebnismeldungen mit formatabhängigem Verschieben und Zoomen per Maus, Touch oder Tastatur
 - kalibrierte Presets „Retro“ und „Vignette“ mit separat gemerkter Filterstärke; die Standardeinstellung beträgt 85 %
 - identische Bildverarbeitung in Live-Vorschau und PNG-Export, einschließlich lokaler Verkleinerung sehr großer Uploads
@@ -81,23 +81,14 @@ pnpm run build:pages
 
 Der Workflow unter `.github/workflows/deploy-pages.yml` veröffentlicht den Inhalt von `pages-dist` nach jedem Push auf `main`. Im GitHub-Repository muss unter **Settings → Pages → Source** einmalig **GitHub Actions** ausgewählt werden.
 
-Wird der Generator domainübergreifend in eine andere Website eingebettet, muss
-der native Teilen- und Speichern-Dialog am `iframe` freigegeben werden:
+Der Generator lässt sich auch domainübergreifend in eine andere Website einbetten.
 
 ```html
-<iframe
-  src="https://lw-ux.github.io/SVB-post-generator/"
-  allow="web-share"
-></iframe>
+<iframe src="https://lw-ux.github.io/SVB-post-generator/"></iframe>
 ```
 
-Ohne `allow="web-share"` fällt der PNG-Export im eingebetteten Generator auf
-einen regulären Browser-Download zurück.
-
-Firefox unterstützt das Teilen von Dateien über die Web Share API nicht. Dort
-wird deshalb ein regulärer PNG-Download mit dem vorgesehenen Dateinamen
-angeboten. Für die Übergabe an die Fotobibliothek ist auf Android Chrome und
-auf iPhone oder iPad Safari erforderlich.
+Die PNG- und PDF-Buttons lösen jeweils einen Browser-Download aus. Bei
+zweiseitigen Ankündigungen gibt es dafür die Buttons **PNG 1** und **PNG 2**.
 
 ## Anpassung an das Vereinsdesign
 
@@ -108,17 +99,22 @@ Grafiklayouts liegen in `src/App.tsx`. Dadurch können die Layouts ohne
 
 ### Gegnerlogos ergänzen
 
-Neue Gegnerlogos werden als blaue PNG-Datei mit transparentem Hintergrund unter
-`src/assets/opponents/` abgelegt. Der Dateiname ohne `.png` ist zugleich der
-sichtbare Vereinsname, daher sollen Umlaute und Großschreibung bereits korrekt
-geschrieben sein, zum Beispiel `TSV Schwabmünchen.png`. Beim nächsten Build
-erscheint die Datei automatisch in der alphabetischen Suche.
+Für jedes neue Gegnerlogo im Katalog werden immer zwei PNG-Dateien mit
+transparentem Hintergrund erstellt.
 
-Eine eigene Weißvariante kann unter `src/assets/opponents/negative/` mit
-demselben Dateinamen hinterlegt werden. Beide PNGs brauchen dieselben Pixelmaße
-und dieselbe Position des Wappens auf der transparenten Fläche. Der Generator
-verwendet die Weißvariante automatisch in Layouts mit weißen Logos. Für andere
-Vereine erzeugt er die weiße Darstellung beim Rendern.
+- Die blaue Fassung liegt in `src/assets/opponents/`.
+- Die Weißvariante für dunkle Hintergründe liegt unter demselben Dateinamen in
+  `src/assets/opponents/negative/`.
+
+Beide PNGs brauchen dieselben Pixelmaße und dieselbe Größe und Position des
+Wappens auf der transparenten Fläche. Richte die hellen und dunklen Flächen,
+Konturen und die Schrift der Weißvariante am Original aus. Prüfe beim Wechsel
+zwischen den Fassungen, ob Größe und Position übereinstimmen. Der Generator
+wählt im jeweiligen Layout automatisch die passende Fassung.
+
+Verwende im Dateinamen die korrekten Umlaute und die Großschreibung des Vereins,
+zum Beispiel `TSV Schwabmünchen.png`. Beim nächsten Build erscheint das Wappen
+automatisch in der alphabetischen Suche.
 
 Eigene Logos, die über die Oberfläche gewählt werden, werden im Browser
 freigestellt und beschnitten. Sie werden weder hochgeladen noch dauerhaft

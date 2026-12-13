@@ -302,6 +302,23 @@ label:has(input:focus-visible) .upload-box,
   font-weight: 400;
 }
 
+.preview-heading {
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.preview-heading > :first-child {
+  flex: 1 1 112px;
+  min-width: 0;
+}
+
+.preview-downloads {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .form-heading {
   padding: 16px 24px;
   border-bottom: 1px solid var(--line);
@@ -379,6 +396,15 @@ label:has(input:focus-visible) .upload-box,
   border-color: var(--orange);
   background: var(--orange);
   color: white;
+}
+
+.preview-download-button {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 6px;
+  white-space: nowrap;
 }
 
 .status-message {

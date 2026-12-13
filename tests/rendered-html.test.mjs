@@ -88,6 +88,7 @@ test("keeps the approved opponent logo variants on matching canvases", async () 
     "Türk SV Bobingen",
     "Türkspor Augsburg",
     "VFL Kaufering",
+    "VFL Westendorf",
   ];
   for (const club of clubs) {
     const file = encodeURIComponent(`${club}.png`);
@@ -165,7 +166,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, />Fußball</);
   assert.match(page, />Allgemein</);
   assert.match(page, />Urkunde</);
-  assert.match(page, /PDF herunterladen/);
+  assert.match(page, /<DownloadButton label="PDF" onClick=\{downloadCertificate\} \/>/);
   assert.ok(page.indexOf(">Allgemein</") < page.indexOf(">Fußball</"));
   assert.ok(
     page.indexOf('className="department-card"') <
@@ -338,22 +339,18 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /isBrand \? undefined : inkColor/);
   assert.match(page, /URL\.createObjectURL/);
   assert.match(page, /canvas\.toBlob/);
-  assert.match(page, /navigator\.share/);
-  assert.match(page, /function supportsSharingFiles\(files: File\[\]\)/);
-  assert.match(page, /navigator\.canShare\(\{ files \}\)/);
-  assert.match(page, /useSyncExternalStore/);
   assert.match(page, /function isFirefoxOnAndroid\(\)/);
   assert.match(page, /application\/x-binary/);
-  assert.match(page, /„\$\{files\[0\]\.name\}“ wurde heruntergeladen/);
-  assert.match(page, /await waitForDownloadDialog\(\)/);
-  assert.match(page, /const pages: AnnouncementPage\[\] = isTwoPageAnnouncement \? \[1, 2\] : \[1\]/);
-  assert.match(page, /Beide Seiten speichern \/ teilen/);
-  assert.match(page, /Beide PNGs herunterladen/);
+  assert.match(page, /downloadFile\(file\);\s*setDownloadStatus\(`Download für „\$\{file\.name\}“ gestartet\.`\)/);
+  assert.match(page, /<DownloadButton label="PNG" onClick=\{\(\) => downloadPng\(\)\} \/>/);
+  assert.match(page, /<DownloadButton label="PNG 1" onClick=\{\(\) => downloadPng\(1\)\} \/>/);
+  assert.match(page, /<DownloadButton label="PNG 2" onClick=\{\(\) => downloadPng\(2\)\} \/>/);
+  assert.match(styles, /\.preview-downloads\s*\{[^}]*display:\s*flex/s);
+  assert.doesNotMatch(page, /createZip|waitForDownloadDialog|navigator\.share/);
   assert.match(page, /`SVB-\$\{announcementFileTitle\(announcementForm\.title\)\}\$\{pagePart\}\.png`/);
-  assert.match(readme, /allow="web-share"/);
+  assert.match(readme, /\*\*PNG 1\*\* und \*\*PNG 2\*\*/);
   assert.match(readme, /Gegnerlogos ergänzen/);
   assert.match(readme, /src\/assets\/opponents\//);
-  assert.match(page, /"Bild speichern \/ teilen" : "PNG herunterladen"/);
   assert.doesNotMatch(page, /downloadAll|Alle 4 speichern|Alle 4 Formate herunterladen/);
   assert.doesNotMatch(page, /Weitere Formate folgen\./);
   assert.doesNotMatch(page, /Dieser Browser kann Bilder nicht direkt an die Fotobibliothek übergeben/);
@@ -401,7 +398,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /className="section-kicker preview-kicker"[\s\S]*?<span>Live-Vorschau<\/span>[\s\S]*?\{" \| "\}[\s\S]*?className="preview-export-size"[\s\S]*?Export \{selectedFormat\.width/);
   assert.match(page, /className="primary-button preview-download-button"/);
   assert.ok(
-    page.indexOf('className="primary-button preview-download-button"') <
+    page.indexOf('className="preview-downloads"') <
       page.indexOf('className={`canvas-stage'),
     "Der Download-Button soll im Kopfbereich vor der Vorschau stehen.",
   );

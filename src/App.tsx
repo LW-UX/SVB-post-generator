@@ -1,7 +1,6 @@
 import type { ChangeEvent, KeyboardEvent } from "react";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import ImageEditorDialog from "./ImageEditorDialog";
-import { createZip } from "./zip";
 import { getPlainAnnouncementText, layoutAnnouncementText } from "./announcement-text";
 import type { AnnouncementText } from "./announcement-text";
 import {
@@ -44,7 +43,6 @@ type TeamDesign = "first" | "second";
 type MatchdayDesign = "classic" | "photo";
 type PhotoEdge = "top" | "bottom";
 type DateDisplay = "date-time" | "day-date" | "custom";
-type ExportAction = "shared" | "downloaded" | "zipped" | "cancelled";
 type Department = "football" | "general" | "certificate";
 type AnnouncementPageCount = 1 | 2;
 type AnnouncementPage = 1 | 2;
@@ -227,6 +225,7 @@ const EMBED_ORIGINS = [
 ];
 
 const MATCHDAY_ANGLE_DEGREES = 52;
+const IMAGE_PLACEHOLDER_COLOR = "#e6ecf3"; // 10 % Vereinsblau (#00448a) auf Weiß
 
 const TEAM_DESIGNS: Record<
   TeamDesign,
@@ -558,38 +557,6 @@ function roundFilePart(value: string) {
   return value.replaceAll(".", "").trim() || "ohne Angabe";
 }
 
-function supportsSharingFiles(files: File[]) {
-  if (typeof navigator === "undefined") return false;
-
-  try {
-    return typeof navigator.share === "function"
-      && typeof navigator.canShare === "function"
-      && navigator.canShare({ files });
-  } catch {
-    return false;
-  }
-}
-
-function getFileShareSupport() {
-  if (typeof File === "undefined") return false;
-
-  const probeFile = new File([new Uint8Array([0])], "svb-export.png", {
-    type: "image/png",
-  });
-  return supportsSharingFiles([probeFile]);
-}
-
-function subscribeToFileShareSupport() {
-  return () => {};
-}
-
-function isMobileDevice() {
-  if (typeof navigator === "undefined") return false;
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
-  // iPadOS meldet sich als Mac, hat aber Touch.
-  return /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
-}
-
 function isFirefoxOnAndroid() {
   if (typeof navigator === "undefined") return false;
   return /Android/i.test(navigator.userAgent) && /Firefox\/\d+/i.test(navigator.userAgent);
@@ -613,41 +580,37 @@ function downloadFile(file: File) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-// Wartet nach einem Download, bis ein eventuell geöffneter Speichern-Dialog
-// wieder geschlossen ist (Fenster verliert und bekommt den Fokus zurück).
-// Erscheint kein Dialog, geht es nach kurzer Pause weiter.
-function waitForDownloadDialog() {
-  return new Promise<void>((resolve) => {
-    let dialogOpen = false;
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("focus", onFocus);
-      window.clearTimeout(noDialogTimer);
-      window.setTimeout(resolve, 300);
-    };
-    const onBlur = () => {
-      dialogOpen = true;
-      window.clearTimeout(noDialogTimer);
-    };
-    const onFocus = () => {
-      if (dialogOpen) finish();
-    };
-    const noDialogTimer = window.setTimeout(finish, 800);
-    // Sicherheitsnetz, falls der Fokus nie zurückkommt.
-    window.setTimeout(finish, 60_000);
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("focus", onFocus);
-  });
+function DownloadButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      className="primary-button preview-download-button"
+      type="button"
+      aria-label={`${label} herunterladen`}
+      onClick={onClick}
+    >
+      <svg
+        aria-hidden="true"
+        width="16"
+        height="16"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+      </svg>
+      {label}
+    </button>
+  );
 }
 
 // Titel der Ankündigung als Dateinamen-Teil: Zeilenumbrüche zu Leerzeichen,
 // im Dateisystem unzulässige Zeichen entfernen und die Länge begrenzen.
 function announcementFileTitle(title: string) {
   const cleaned = title
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+    .replace(/[\\/:*?"<>|\p{Cc}]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) return "Ankuendigung";
@@ -1493,6 +1456,9 @@ function drawAnnouncementPhotoTitleSlide(
   if (form.image) {
     drawEditableBackground(context, form.image, "post", width, imageHeight);
     drawAnnouncementCorner(context, width * ANNOUNCEMENT_TITLE_LAYOUTS.post.cornerTopX);
+  } else {
+    context.fillStyle = IMAGE_PLACEHOLDER_COLOR;
+    context.fillRect(0, 0, width, imageHeight);
   }
   if (whiteLogo) {
     drawImageContained(context, whiteLogo, width / 2, imageHeight + logoCenterY, 98, logoHeight);
@@ -1844,7 +1810,7 @@ function renderPhotoMatchdayGraphic(
   const separator = form.homeAway === "home" ? "vs." : "@";
   const date = formatPhotoDateParts(form.date);
 
-  context.fillStyle = "#a6a6a6";
+  context.fillStyle = IMAGE_PLACEHOLDER_COLOR;
   context.fillRect(0, 0, width, height);
   if (assets.backgroundImage) {
     drawEditableBackground(context, assets.backgroundImage, formatKey, width, height);
@@ -1941,7 +1907,7 @@ function renderResultGraphic(
   const diagonalBottomX = width - (height - diagonalTopY) / logoDiagonalSlope;
   const contentY = isWidescreen ? 1027 : isLandscape ? 950 : 1281;
 
-  context.fillStyle = "#a6a6a6";
+  context.fillStyle = IMAGE_PLACEHOLDER_COLOR;
   context.fillRect(0, 0, width, height);
   if (assets.backgroundImage) {
     drawEditableBackground(context, assets.backgroundImage, formatKey, width, height);
@@ -2555,11 +2521,6 @@ export default function Home() {
   const [, setFixtureOverrides] = useState<FixtureOverrides>({});
   const [downloadStatus, setDownloadStatus] = useState("");
   const [fontReady, setFontReady] = useState(false);
-  const supportsFileSharing = useSyncExternalStore(
-    subscribeToFileShareSupport,
-    getFileShareSupport,
-    () => false,
-  );
 
   useEffect(() => {
     if (!downloadStatus) return;
@@ -3028,48 +2989,6 @@ export default function Home() {
     });
   }
 
-  async function saveFiles(files: File[]): Promise<ExportAction> {
-    if (supportsSharingFiles(files)) {
-      try {
-        await navigator.share({
-          files,
-          title: files.some((file) => file.type === "application/pdf")
-            ? "SVB Mitgliedsurkunde"
-            : "SVB Social Media Grafik",
-        });
-        return "shared";
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return "cancelled";
-        }
-        // Falls der Systemdialog trotz positiver Erkennung blockiert wird,
-        // bleiben die PNG-Dateien über den regulären Download erreichbar.
-      }
-    }
-
-    if (files.length === 1) {
-      downloadFile(files[0]);
-      return "downloaded";
-    }
-
-    // Am Computer mehrere Dateien als ein ZIP-Paket: ein einziger
-    // Download-Dialog. Auf Handys ohne Teilen-Dialog lassen sich ZIPs schlecht
-    // öffnen, dort werden die PNGs einzeln nacheinander geladen.
-    if (!isMobileDevice()) {
-      const zipName = files[0].name.replace(/(-S\d+)?\.png$/, "") + ".zip";
-      downloadFile(await createZip(files, zipName));
-      return "zipped";
-    }
-
-    // Nächste Datei erst, wenn ein eventueller Speichern-Dialog geschlossen
-    // ist; gleichzeitige Downloads brechen in manchen Browsern die erste ab.
-    for (const [index, file] of files.entries()) {
-      if (index > 0) await waitForDownloadDialog();
-      downloadFile(file);
-    }
-    return "downloaded";
-  }
-
   async function createPngFile(
     canvas: HTMLCanvasElement,
     key: FormatKey,
@@ -3084,55 +3003,47 @@ export default function Home() {
     return new File([blob], name, { type: "image/png" });
   }
 
-  async function downloadSelected() {
-    if (department === "certificate") {
-      const name = certificateForm.name.trim();
-      if (!name) {
-        setDownloadStatus("Bitte zuerst den Namen des Mitglieds eingeben.");
+  async function downloadCertificate() {
+    const name = certificateForm.name.trim();
+    if (!name) {
+      setDownloadStatus("Bitte zuerst den Namen des Mitglieds eingeben.");
+      return;
+    }
+
+    setDownloadStatus("Die Urkunde wird als PDF erstellt …");
+    try {
+      const pdfBytes = await createCertificatePdf(certificateForm);
+      const file = new File(
+        [new Uint8Array(pdfBytes)],
+        certificateFileName(name),
+        { type: "application/pdf" },
+      );
+      downloadFile(file);
+      setDownloadStatus(`Download für „${file.name}“ gestartet.`);
+    } catch {
+      setDownloadStatus("Die PDF-Urkunde konnte nicht erstellt werden.");
+    }
+  }
+
+  async function downloadPng(page: AnnouncementPage = 1) {
+    if (page === 1 && isPhotoAnnouncement) {
+      if (!announcementForm.image) {
+        setDownloadStatus("Wähle ein Titelbild für Seite 1.");
         return;
       }
-
-      setDownloadStatus("Die Urkunde wird als PDF erstellt …");
-      try {
-        const pdfBytes = await createCertificatePdf(certificateForm);
-        const file = new File(
-          [new Uint8Array(pdfBytes)],
-          certificateFileName(name),
-          { type: "application/pdf" },
-        );
-        const action = await saveFiles([file]);
-        if (action === "shared") {
-          setDownloadStatus("Die PDF-Urkunde wurde gespeichert oder geteilt.");
-        } else if (action === "downloaded" || action === "zipped") {
-          setDownloadStatus(`„${file.name}“ wurde heruntergeladen.`);
-        } else {
-          setDownloadStatus("Speichern wurde abgebrochen.");
-        }
-      } catch {
-        setDownloadStatus("Die PDF-Urkunde konnte nicht erstellt werden.");
+      if (!announcementForm.title.trim()) {
+        setDownloadStatus("Gib einen Titel für Seite 1 ein.");
+        return;
       }
-      return;
-    }
-
-    if (isPhotoAnnouncement && !announcementForm.image) {
-      setDownloadStatus("Wähle ein Titelbild für Seite 1.");
-      return;
-    }
-    if (isPhotoAnnouncement && !announcementForm.title.trim()) {
-      setDownloadStatus("Gib einen Titel für Seite 1 ein.");
-      return;
     }
 
     const exportScale = selectedFormat.exportScale;
     const exportWidth = selectedFormat.width * exportScale;
     const exportHeight = selectedFormat.height * exportScale;
-    const pages: AnnouncementPage[] = isTwoPageAnnouncement ? [1, 2] : [1];
-    setDownloadStatus(
-      `${pages.length === 2 ? "Zwei PNGs" : "PNG"} mit ${exportWidth} × ${exportHeight} px ${pages.length === 2 ? "werden" : "wird"} erstellt …`,
-    );
-    const files: File[] = [];
+    const label = isTwoPageAnnouncement ? `PNG ${page}` : "PNG";
+    setDownloadStatus(`${label} mit ${exportWidth} × ${exportHeight} px wird erstellt …`);
 
-    for (const page of pages) {
+    try {
       const canvas = document.createElement("canvas");
       const layout = renderGraphic(
         canvas,
@@ -3149,11 +3060,11 @@ export default function Home() {
         renderedAnnouncementPageCount,
         exportScale,
       );
-      if (layout?.coverOverflow) {
+      if (page === 1 && layout?.coverOverflow) {
         setDownloadStatus("Der Text auf der Titelseite ist zu lang. Bitte kürze ihn vor dem Export.");
         return;
       }
-      if (layout?.bodyOverflow) {
+      if (page === 2 && layout?.bodyOverflow) {
         setDownloadStatus("Der Text auf Seite 2 ist zu lang. Bitte kürze ihn vor dem Export.");
         return;
       }
@@ -3166,24 +3077,10 @@ export default function Home() {
         setDownloadStatus("Das Bild konnte nicht erstellt werden.");
         return;
       }
-      files.push(file);
-    }
-
-    const action = await saveFiles(files);
-    if (action === "shared") {
-      setDownloadStatus(
-        `${files.length === 2 ? "Beide PNGs wurden" : "Das PNG wurde"} gespeichert oder geteilt.`,
-      );
-    } else if (action === "downloaded") {
-      setDownloadStatus(
-        files.length === 2
-          ? "Beide Seiten wurden als einzelne PNG-Dateien heruntergeladen."
-          : `„${files[0].name}“ wurde heruntergeladen.`,
-      );
-    } else if (action === "zipped") {
-      setDownloadStatus("Beide Seiten wurden als ZIP-Paket heruntergeladen.");
-    } else {
-      setDownloadStatus("Speichern wurde abgebrochen.");
+      downloadFile(file);
+      setDownloadStatus(`Download für „${file.name}“ gestartet.`);
+    } catch {
+      setDownloadStatus("Das Bild konnte nicht exportiert werden.");
     }
   }
 
@@ -3343,7 +3240,7 @@ export default function Home() {
         </section>
 
         <section className="preview-column" aria-labelledby="preview-title">
-          <div className="panel-heading">
+          <div className="panel-heading preview-heading">
             <div>
               <p className="section-kicker preview-kicker">
                 <span>Live-Vorschau</span>
@@ -3356,13 +3253,18 @@ export default function Home() {
               </p>
               <h2 id="preview-title">{selectedFormat.label}</h2>
             </div>
-            <button className="primary-button preview-download-button" type="button" onClick={downloadSelected}>
-              {department === "certificate"
-                ? supportsFileSharing ? "PDF speichern / teilen" : "PDF herunterladen"
-                : isTwoPageAnnouncement
-                ? supportsFileSharing ? "Beide Seiten speichern / teilen" : "Beide PNGs herunterladen"
-                : supportsFileSharing ? "Bild speichern / teilen" : "PNG herunterladen"}
-            </button>
+            <div className="preview-downloads">
+              {department === "certificate" ? (
+                <DownloadButton label="PDF" onClick={downloadCertificate} />
+              ) : isTwoPageAnnouncement ? (
+                <>
+                  <DownloadButton label="PNG 1" onClick={() => downloadPng(1)} />
+                  <DownloadButton label="PNG 2" onClick={() => downloadPng(2)} />
+                </>
+              ) : (
+                <DownloadButton label="PNG" onClick={() => downloadPng()} />
+              )}
+            </div>
           </div>
           <div className={`canvas-stage ${department === "certificate" ? "canvas-certificate" : `canvas-${formatKey}`}`}>
             <canvas ref={canvasRef} aria-label={`Vorschau für ${selectedFormat.label}${isTwoPageAnnouncement ? `, Seite ${announcementPage}` : ""}`} />
