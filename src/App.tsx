@@ -47,6 +47,7 @@ type ExportAction = "shared" | "downloaded" | "cancelled";
 type Department = "football" | "general" | "certificate";
 type AnnouncementPageCount = 1 | 2;
 type AnnouncementPage = 1 | 2;
+type AnnouncementDesign = "classic" | "photo";
 
 type OpponentCatalogEntry = {
   id: string;
@@ -184,6 +185,8 @@ function createOpponentCatalog(): OpponentCatalogEntry[] {
 const OPPONENT_CATALOG = createOpponentCatalog();
 
 type AnnouncementFormState = {
+  design: AnnouncementDesign;
+  image: EditableBackgroundImage | null;
   title: string;
   subtitleBold: string;
   subtitleLight: string;
@@ -269,6 +272,8 @@ const INITIAL_PHOTO_MATCHDAY_STATE: PhotoMatchdayState = {
 };
 
 const INITIAL_ANNOUNCEMENT_FORM: AnnouncementFormState = {
+  design: "classic",
+  image: null,
   title: "",
   subtitleBold: "",
   subtitleLight: "",
@@ -1226,6 +1231,19 @@ function drawLineBlock(
   }
 }
 
+function drawAnnouncementCorner(
+  context: CanvasRenderingContext2D,
+  cornerWidth: number,
+) {
+  context.fillStyle = "#ffffff";
+  context.beginPath();
+  context.moveTo(0, 0);
+  context.lineTo(cornerWidth, 0);
+  context.lineTo(0, cornerWidth * Math.tan((MATCHDAY_ANGLE_DEGREES * Math.PI) / 180));
+  context.closePath();
+  context.fill();
+}
+
 function drawAnnouncementBackground(
   context: CanvasRenderingContext2D,
   formatKey: FormatKey,
@@ -1246,19 +1264,10 @@ function drawAnnouncementBackground(
   context.fillStyle = gradient;
   context.fillRect(0, 0, totalWidth, height);
 
-  context.fillStyle = "#ffffff";
-  const cornerWidth = pageWidth * layout.cornerTopX;
-  context.beginPath();
-  context.moveTo(0, 0);
-  context.lineTo(cornerWidth, 0);
-  context.lineTo(
-    0,
-    cornerWidth * Math.tan((MATCHDAY_ANGLE_DEGREES * Math.PI) / 180),
-  );
-  context.closePath();
-  context.fill();
+  drawAnnouncementCorner(context, pageWidth * layout.cornerTopX);
 
   if (formatKey === "post" && pageCount === 2) {
+    context.fillStyle = "#ffffff";
     const lowerCornerWidth = pageWidth * 0.27;
     context.beginPath();
     context.moveTo(totalWidth, height * 0.73);
@@ -1375,6 +1384,86 @@ function drawAnnouncementTitleSlide(
   context.letterSpacing = "0px";
 }
 
+function getAnnouncementPhotoLayout(
+  context: CanvasRenderingContext2D,
+  form: AnnouncementFormState,
+) {
+  const { width, height } = FORMATS.post;
+  const { titleMaxWidth, lowerMaxWidth } = ANNOUNCEMENT_TITLE_LAYOUTS.post;
+  const paddingTop = 32;
+  const paddingBottom = 54;
+  const logoHeight = 124;
+  const logoTitleGap = 22;
+  const title = (form.title.trim() || ANNOUNCEMENT_PLACEHOLDERS.title).toUpperCase();
+  const titleSize = fitAnnouncementFontToLongestWord(context, title, width * titleMaxWidth, 76, 59, 700);
+  const fields: {
+    text: string;
+    width: number;
+    size: number;
+    weight: 300 | 700;
+    leading: number;
+    gap: number;
+  }[] = [
+    { text: title, width: width * titleMaxWidth, size: titleSize, weight: 700, leading: 1.16, gap: 0 },
+    { text: form.subtitleBold.trim().toUpperCase(), width: width * lowerMaxWidth, size: 40, weight: 700, leading: 1.22, gap: 16 },
+    { text: form.subtitleLight.trim().toUpperCase(), width: width * lowerMaxWidth, size: 40, weight: 300, leading: 1.22, gap: 10 },
+  ];
+  let textHeight = paddingTop + logoHeight + logoTitleGap;
+  const blocks = fields.flatMap((field) => {
+    if (!field.text) return [];
+    setAnnouncementFont(context, field.weight, field.size);
+    const lines = wrapCanvasText(context, field.text, field.width);
+    const lineHeight = field.size * field.leading;
+    const top = textHeight + field.gap;
+    textHeight = top + lineBlockHeight(lines, lineHeight);
+    return [{ ...field, lines, lineHeight, top }];
+  });
+
+  const panelHeight = textHeight + paddingBottom;
+  const maxPanelHeight = height * 0.6;
+  return {
+    blocks,
+    logoHeight,
+    logoCenterY: paddingTop + logoHeight / 2,
+    imageHeight: Math.floor(height - Math.min(panelHeight, maxPanelHeight)),
+    overflow: panelHeight > maxPanelHeight,
+  };
+}
+
+function drawAnnouncementPhotoTitleSlide(
+  context: CanvasRenderingContext2D,
+  form: AnnouncementFormState,
+  whiteLogo: HTMLImageElement | null,
+) {
+  const { width, height } = FORMATS.post;
+  const { blocks, imageHeight, logoHeight, logoCenterY, overflow } = getAnnouncementPhotoLayout(context, form);
+
+  if (form.image) {
+    drawEditableBackground(context, form.image, "post", width, imageHeight);
+  } else {
+    context.fillStyle = "#edf4fa";
+    context.fillRect(0, 0, width, imageHeight);
+  }
+  drawAnnouncementCorner(context, width * ANNOUNCEMENT_TITLE_LAYOUTS.post.cornerTopX);
+  if (whiteLogo) {
+    drawImageContained(context, whiteLogo, width / 2, imageHeight + logoCenterY, 98, logoHeight);
+  }
+
+  context.save();
+  context.beginPath();
+  context.rect(0, imageHeight, width, height - imageHeight);
+  context.clip();
+  context.fillStyle = "#ffffff";
+  context.textAlign = "center";
+  context.textBaseline = "top";
+  for (const { lines, lineHeight, top, size, weight } of blocks) {
+    setAnnouncementFont(context, weight, size);
+    drawLineBlock(context, lines, width / 2, imageHeight + top, lineHeight);
+  }
+  context.restore();
+  return overflow;
+}
+
 function getAnnouncementBodyLayout(
   context: CanvasRenderingContext2D,
   value: AnnouncementText,
@@ -1439,7 +1528,7 @@ function drawAnnouncementSecondSlide(
   xOffset: number,
 ) {
   const { width, height } = FORMATS.post;
-  const headlineValue = (form.secondHeadline || ANNOUNCEMENT_PLACEHOLDERS.secondHeadline).toUpperCase();
+  const headlineValue = form.secondHeadline.trim().toUpperCase();
   const headlineSize = fitAnnouncementFontToLongestWord(
     context,
     headlineValue,
@@ -1449,8 +1538,8 @@ function drawAnnouncementSecondSlide(
     700,
   );
   const headlineLineHeight = headlineSize * 1.16;
-  const headlineBodyGap = 48;
-  const contentCenterY = height * 0.5;
+  const headlineBodyGap = headlineValue ? 48 : 0;
+  const contentCenterY = height * 0.45;
   const contentMaxHeight = height * 0.61;
 
   context.save();
@@ -1460,11 +1549,9 @@ function drawAnnouncementSecondSlide(
 
   setAnnouncementFont(context, 700, headlineSize);
   context.textAlign = "center";
-  const headlineLines = wrapCanvasText(
-    context,
-    headlineValue,
-    width * 0.86,
-  );
+  const headlineLines = headlineValue
+    ? wrapCanvasText(context, headlineValue, width * 0.86)
+    : [];
   const headlineHeight = lineBlockHeight(headlineLines, headlineLineHeight);
   const bodyMaxHeight = Math.max(
     120,
@@ -1572,13 +1659,12 @@ function renderAnnouncementGraphic(
     format.height,
     pageCount,
   );
-  drawAnnouncementTitleSlide(
-    masterContext,
-    formatKey,
-    form,
-    assets.clubLogo,
-    pageCount === 2,
-  );
+  let coverOverflow = false;
+  if (form.design === "photo") {
+    coverOverflow = drawAnnouncementPhotoTitleSlide(masterContext, form, assets.clubLogo);
+  } else {
+    drawAnnouncementTitleSlide(masterContext, formatKey, form, assets.clubLogo, pageCount === 2);
+  }
   const fits = pageCount === 2
     ? drawAnnouncementSecondSlide(masterContext, form, assets.colorClubLogo, format.width)
     : true;
@@ -1598,7 +1684,7 @@ function renderAnnouncementGraphic(
     format.width * scale,
     format.height * scale,
   );
-  return fits;
+  return { coverOverflow, bodyOverflow: !fits };
 }
 
 function drawBadge(
@@ -2340,10 +2426,39 @@ function UploadField({
   );
 }
 
+function AnnouncementPageControl({
+  page,
+  onChange,
+  className,
+  label,
+}: {
+  page: AnnouncementPage;
+  onChange: (page: AnnouncementPage) => void;
+  className: string;
+  label: string;
+}) {
+  return (
+    <div className={className} role="group" aria-label={label}>
+      {([1, 2] as const).map((option) => (
+        <button
+          key={option}
+          type="button"
+          className={page === option ? "active" : ""}
+          aria-pressed={page === option}
+          onClick={() => onChange(option)}
+        >
+          Seite {option}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function Home() {
   const appShellRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const opponentLoadRequestRef = useRef(0);
+  const announcementImageRequestRef = useRef(0);
   const fixtureOverridesRef = useRef<FixtureOverrides>({});
   const activeFixtureIdRef = useRef<string | null>(null);
   const [department, setDepartment] = useState<Department>("football");
@@ -2366,7 +2481,15 @@ export default function Home() {
   const [announcementPageCount, setAnnouncementPageCount] =
     useState<AnnouncementPageCount>(2);
   const [announcementPage, setAnnouncementPage] = useState<AnnouncementPage>(1);
+  const isPhotoAnnouncement = department === "general" && announcementForm.design === "photo";
+  const renderedAnnouncementPageCount = isPhotoAnnouncement ? 2 : announcementPageCount;
+  const isTwoPageAnnouncement = department === "general"
+    && formatKey === "post"
+    && renderedAnnouncementPageCount === 2;
+  const [announcementCoverOverflow, setAnnouncementCoverOverflow] = useState(false);
   const [announcementBodyOverflow, setAnnouncementBodyOverflow] = useState(false);
+  const [announcementImageEditor, setAnnouncementImageEditor] =
+    useState<{ image: EditableBackgroundImage; height: number } | null>(null);
   const [assets, setAssets] = useState<Assets>({
     clubLogo: null,
     colorClubLogo: null,
@@ -2425,7 +2548,7 @@ export default function Home() {
         );
         return;
       }
-      const fits = renderGraphic(
+      const layout = renderGraphic(
         canvasRef.current,
         formatKey,
         postType,
@@ -2437,9 +2560,10 @@ export default function Home() {
         department,
         announcementForm,
         announcementPage,
-        announcementPageCount,
+        renderedAnnouncementPageCount,
       );
-      setAnnouncementBodyOverflow(fits === false);
+      setAnnouncementCoverOverflow(layout?.coverOverflow ?? false);
+      setAnnouncementBodyOverflow(layout?.bodyOverflow ?? false);
     });
     return () => window.cancelAnimationFrame(animationFrame);
   }, [
@@ -2453,7 +2577,7 @@ export default function Home() {
     department,
     announcementForm,
     announcementPage,
-    announcementPageCount,
+    renderedAnnouncementPageCount,
     certificateForm,
     certificateTemplateImage,
     fontReady,
@@ -2579,7 +2703,7 @@ export default function Home() {
     ? ["post", "landscape", "widescreen"]
     : department === "football" && postType === "matchday" && matchdayDesign === "photo"
       ? ["post", "story"]
-      : Object.keys(FORMATS) as FormatKey[];
+      : isPhotoAnnouncement ? ["post"] : Object.keys(FORMATS) as FormatKey[];
   const selectedOpponentEntry = selectedOpponentId
     ? OPPONENT_CATALOG.find((entry) => entry.id === selectedOpponentId) ?? null
     : null;
@@ -2616,6 +2740,16 @@ export default function Home() {
 
   function chooseDepartment(nextDepartment: Department) {
     setDepartment(nextDepartment);
+    setAnnouncementPage(1);
+    if (nextDepartment === "general" && announcementForm.design === "photo") {
+      setFormatKey("post");
+    }
+  }
+
+  function chooseAnnouncementDesign(design: AnnouncementDesign) {
+    if (announcementForm.design === design) return;
+    updateAnnouncementForm("design", design);
+    if (design === "photo") setFormatKey("post");
     setAnnouncementPage(1);
   }
 
@@ -2679,6 +2813,32 @@ export default function Home() {
         ? getFixtureEditableValues(fixturePreset, fixtureOverridesRef.current[fixturePreset.id])
         : {}),
     }));
+  }
+
+  async function loadAnnouncementImage(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    const requestId = ++announcementImageRequestRef.current;
+    setDownloadStatus("Titelbild wird vorbereitet …");
+    try {
+      const image = await loadEditableBackground(file);
+      if (requestId !== announcementImageRequestRef.current) return;
+      updateAnnouncementForm("image", image);
+      setDownloadStatus("Titelbild wurde übernommen.");
+    } catch {
+      if (requestId !== announcementImageRequestRef.current) return;
+      setDownloadStatus("Dieses Bildformat konnte nicht gelesen werden.");
+    }
+  }
+
+  function editAnnouncementImage() {
+    if (!announcementForm.image) return;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) return;
+    const { imageHeight } = getAnnouncementPhotoLayout(context, announcementForm);
+    setAnnouncementImageEditor({ image: announcementForm.image, height: imageHeight });
   }
 
   function loadBackgroundUpload(event: ChangeEvent<HTMLInputElement>) {
@@ -2792,6 +2952,9 @@ export default function Home() {
   function fileName(key: FormatKey, page?: AnnouncementPage) {
     if (department === "general") {
       const pagePart = page ? ` Seite ${page}` : "";
+      if (isPhotoAnnouncement) {
+        return `SVB ${FORMAT_FILE_NAMES[key]} Allgemein Ankuendigung mit Bild${pagePart}.png`;
+      }
       return `SVB ${FORMAT_FILE_NAMES[key]} Allgemein Ankuendigung${pagePart}.png`;
     }
 
@@ -2876,12 +3039,18 @@ export default function Home() {
       return;
     }
 
+    if (isPhotoAnnouncement && !announcementForm.image) {
+      setDownloadStatus("Wähle ein Titelbild für Seite 1.");
+      return;
+    }
+    if (isPhotoAnnouncement && !announcementForm.title.trim()) {
+      setDownloadStatus("Gib einen Titel für Seite 1 ein.");
+      return;
+    }
+
     const exportScale = selectedFormat.exportScale;
     const exportWidth = selectedFormat.width * exportScale;
     const exportHeight = selectedFormat.height * exportScale;
-    const isTwoPageAnnouncement = department === "general"
-      && formatKey === "post"
-      && announcementPageCount === 2;
     const pages: AnnouncementPage[] = isTwoPageAnnouncement ? [1, 2] : [1];
     setDownloadStatus(
       `${pages.length === 2 ? "Zwei PNGs" : "PNG"} mit ${exportWidth} × ${exportHeight} px ${pages.length === 2 ? "werden" : "wird"} erstellt …`,
@@ -2890,7 +3059,7 @@ export default function Home() {
 
     for (const page of pages) {
       const canvas = document.createElement("canvas");
-      const fits = renderGraphic(
+      const layout = renderGraphic(
         canvas,
         formatKey,
         postType,
@@ -2902,10 +3071,14 @@ export default function Home() {
         department,
         announcementForm,
         page,
-        announcementPageCount,
+        renderedAnnouncementPageCount,
         exportScale,
       );
-      if (fits === false) {
+      if (layout?.coverOverflow) {
+        setDownloadStatus("Der Text auf der Titelseite ist zu lang. Bitte kürze ihn vor dem Export.");
+        return;
+      }
+      if (layout?.bodyOverflow) {
         setDownloadStatus("Der Text auf Seite 2 ist zu lang. Bitte kürze ihn vor dem Export.");
         return;
       }
@@ -2945,7 +3118,8 @@ export default function Home() {
     }
 
     if (department === "general") {
-      setAnnouncementForm(INITIAL_ANNOUNCEMENT_FORM);
+      announcementImageRequestRef.current += 1;
+      setAnnouncementForm({ ...INITIAL_ANNOUNCEMENT_FORM, design: announcementForm.design });
       setAnnouncementPageCount(2);
       setAnnouncementPage(1);
       setDownloadStatus("Ankündigung wurde zurückgesetzt.");
@@ -3029,6 +3203,29 @@ export default function Home() {
                 </div>
               </>
             )}
+            {department === "general" && (
+              <>
+                <span className="selector-label">Design</span>
+                <div className="selector-options" role="group" aria-label="Design auswählen">
+                  <button
+                    type="button"
+                    className={isPhotoAnnouncement ? "active" : ""}
+                    aria-pressed={isPhotoAnnouncement}
+                    onClick={() => chooseAnnouncementDesign("photo")}
+                  >
+                    Mit Bild
+                  </button>
+                  <button
+                    type="button"
+                    className={!isPhotoAnnouncement ? "active" : ""}
+                    aria-pressed={!isPhotoAnnouncement}
+                    onClick={() => chooseAnnouncementDesign("classic")}
+                  >
+                    Ohne Bild
+                  </button>
+                </div>
+              </>
+            )}
           </div>
           {department === "football" && (
             <div className="selector-group">
@@ -3085,19 +3282,21 @@ export default function Home() {
             <button className="primary-button preview-download-button" type="button" onClick={downloadSelected}>
               {department === "certificate"
                 ? supportsFileSharing ? "PDF speichern / teilen" : "PDF herunterladen"
-                : department === "general" && formatKey === "post" && announcementPageCount === 2
+                : isTwoPageAnnouncement
                 ? supportsFileSharing ? "Beide Seiten speichern / teilen" : "Beide PNGs herunterladen"
                 : supportsFileSharing ? "Bild speichern / teilen" : "PNG herunterladen"}
             </button>
           </div>
           <div className={`canvas-stage ${department === "certificate" ? "canvas-certificate" : `canvas-${formatKey}`}`}>
-            <canvas ref={canvasRef} aria-label={`Vorschau für ${selectedFormat.label}${department === "general" && announcementPageCount === 2 ? `, Seite ${announcementPage}` : ""}`} />
+            <canvas ref={canvasRef} aria-label={`Vorschau für ${selectedFormat.label}${isTwoPageAnnouncement ? `, Seite ${announcementPage}` : ""}`} />
           </div>
-          {department === "general" && formatKey === "post" && announcementPageCount === 2 && (
-            <div className="selector-options compact preview-page-control" role="group" aria-label="Vorschauseite auswählen">
-              <button type="button" className={announcementPage === 1 ? "active" : ""} aria-pressed={announcementPage === 1} onClick={() => setAnnouncementPage(1)}>Seite 1</button>
-              <button type="button" className={announcementPage === 2 ? "active" : ""} aria-pressed={announcementPage === 2} onClick={() => setAnnouncementPage(2)}>Seite 2</button>
-            </div>
+          {isTwoPageAnnouncement && (
+            <AnnouncementPageControl
+              page={announcementPage}
+              onChange={setAnnouncementPage}
+              className="selector-options compact preview-page-control"
+              label="Vorschauseite auswählen"
+            />
           )}
           {downloadStatus && <p className="status-message" aria-live="polite">{downloadStatus}</p>}
         </section>
@@ -3359,19 +3558,49 @@ export default function Home() {
           {department === "general" && formatKey === "post" && (
             <div className="form-section">
               <h3>Seiten</h3>
-              <div>
-                <span className="field-label">Umfang des Posts</span>
-                <div className="selector-options compact">
-                  <button type="button" className={announcementPageCount === 1 ? "active" : ""} aria-pressed={announcementPageCount === 1} onClick={() => chooseAnnouncementPageCount(1)}>1 Seite</button>
-                  <button type="button" className={announcementPageCount === 2 ? "active" : ""} aria-pressed={announcementPageCount === 2} onClick={() => chooseAnnouncementPageCount(2)}>2 Seiten</button>
+              {isPhotoAnnouncement ? (
+                <span className="field-label">2 Seiten</span>
+              ) : (
+                <div>
+                  <span className="field-label">Umfang des Posts</span>
+                  <div className="selector-options compact">
+                    <button type="button" className={announcementPageCount === 1 ? "active" : ""} aria-pressed={announcementPageCount === 1} onClick={() => chooseAnnouncementPageCount(1)}>1 Seite</button>
+                    <button type="button" className={announcementPageCount === 2 ? "active" : ""} aria-pressed={announcementPageCount === 2} onClick={() => chooseAnnouncementPageCount(2)}>2 Seiten</button>
+                  </div>
                 </div>
-              </div>
+              )}
+              {isTwoPageAnnouncement && (
+                <div className="field-block announcement-edit-page-control">
+                  <span className="field-label">Seite bearbeiten</span>
+                  <AnnouncementPageControl
+                    page={announcementPage}
+                    onChange={setAnnouncementPage}
+                    className="selector-options compact"
+                    label="Seite zum Bearbeiten auswählen"
+                  />
+                </div>
+              )}
             </div>
           )}
 
           {department === "general" && (
-            <div className="form-section">
+            <div className={`form-section${isTwoPageAnnouncement && announcementPage !== 1 ? " announcement-page-inactive" : ""}`}>
               <h3>Titelseite</h3>
+              {isPhotoAnnouncement && (
+                <div className="field-block no-top-margin">
+                  <UploadField
+                    id="announcement-photo"
+                    label="Titelbild"
+                    hasImage={Boolean(announcementForm.image)}
+                    onChange={loadAnnouncementImage}
+                    onEdit={editAnnouncementImage}
+                    onRemove={() => {
+                      announcementImageRequestRef.current += 1;
+                      updateAnnouncementForm("image", null);
+                    }}
+                  />
+                </div>
+              )}
               <label className="field-block no-top-margin">
                 <span className="field-label">Titel</span>
                 <textarea className="textarea-title" value={announcementForm.title} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_PLACEHOLDERS.title} onChange={(event) => updateAnnouncementForm("title", event.target.value)} />
@@ -3384,12 +3613,20 @@ export default function Home() {
                 <span className="field-label">Untere Zeile light</span>
                 <textarea value={announcementForm.subtitleLight} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleLight} onChange={(event) => updateAnnouncementForm("subtitleLight", event.target.value)} />
               </label>
-              <p className="helper-text">Titel und leichte Unterzeile umbrechen automatisch; manuelle Zeilenumbrüche werden übernommen. Das SVB-Logo wird aus den vorhandenen Vereinsdateien eingesetzt.</p>
+              {isPhotoAnnouncement && announcementCoverOverflow ? (
+                <p className="input-warning" role="status">Der Text passt nicht vollständig auf die Titelseite. Kürze ihn vor dem Export.</p>
+              ) : (
+                <p className="helper-text">
+                  {isPhotoAnnouncement
+                    ? "Die Textfläche passt sich an den Titel und die ausgefüllten Unterzeilen an."
+                    : "Titel und leichte Unterzeile umbrechen automatisch; manuelle Zeilenumbrüche werden übernommen. Das SVB-Logo wird aus den vorhandenen Vereinsdateien eingesetzt."}
+                </p>
+              )}
             </div>
           )}
 
-          {department === "general" && formatKey === "post" && announcementPageCount === 2 && (
-            <div className="form-section">
+          {isTwoPageAnnouncement && (
+            <div className={`form-section${announcementPage !== 2 ? " announcement-page-inactive" : ""}`}>
               <h3>Seite 2</h3>
               <label className="field-block no-top-margin">
                 <span className="field-label">Headline</span>
@@ -3412,6 +3649,19 @@ export default function Home() {
           )}
         </section>
       </div>
+      {announcementImageEditor && (
+        <ImageEditorDialog
+          initialImage={announcementImageEditor.image}
+          formatKey="post"
+          format={{ width: FORMATS.post.width, height: announcementImageEditor.height, label: "Titelbild", short: "Seite 1" }}
+          onApply={(image) => {
+            announcementImageRequestRef.current += 1;
+            updateAnnouncementForm("image", image);
+            setAnnouncementImageEditor(null);
+          }}
+          onCancel={() => setAnnouncementImageEditor(null)}
+        />
+      )}
       {backgroundEditorImage && (
         <ImageEditorDialog
           initialImage={backgroundEditorImage}
@@ -3431,7 +3681,7 @@ export default function Home() {
               department,
               announcementForm,
               announcementPage,
-              announcementPageCount,
+              renderedAnnouncementPageCount,
             );
             const context = canvas.getContext("2d", { colorSpace: "srgb" });
             if (!context) return;

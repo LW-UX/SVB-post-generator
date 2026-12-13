@@ -398,6 +398,10 @@ label:has(input:focus-visible) .upload-box,
   border-bottom: 0;
 }
 
+.announcement-page-inactive {
+  display: none;
+}
+
 .form-section h3 {
   margin: 0 0 8px;
   color: var(--navy);
@@ -1244,6 +1248,14 @@ textarea:focus {
   .form-section {
     padding-right: 18px;
     padding-left: 18px;
+  }
+
+  .announcement-edit-page-control {
+    display: none;
+  }
+
+  .announcement-page-inactive {
+    display: block;
   }
 
   .image-editor-dialog {
