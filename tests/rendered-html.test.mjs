@@ -19,7 +19,12 @@ test("builds a complete, readable GitHub Pages bundle", async () => {
   assert.ok(assets.some((file) => /^SVB-Urkunden-2026-blanko-.+\.pdf$/.test(file)));
 
   for (const logo of ["blau", "farbe", "weiss"]) {
-    await access(new URL(`../pages-dist/assets/svb-logo-${logo}-1906.svg`, import.meta.url));
+    const svg = await readFile(new URL(`../pages-dist/assets/svb-logo-${logo}-1906.svg`, import.meta.url), "utf8");
+    const root = svg.match(/<svg\b[^>]*>/)?.[0] ?? "";
+    // Firefox needs explicit intrinsic dimensions when drawing these SVGs to Canvas.
+    assert.match(root, /\bwidth="2583\.26"/, `${logo}: SVG width`);
+    assert.match(root, /\bheight="3249\.74"/, `${logo}: SVG height`);
+    assert.match(root, /\bviewBox="0 0 2583\.26 3249\.74"/, `${logo}: SVG viewBox`);
   }
   await access(new URL("../pages-dist/assets/matchday-wordmark.svg", import.meta.url));
   assert.match(wordmarkSvg, /id="matchday-shadow"/);
@@ -59,6 +64,10 @@ test("keeps the approved opponent logo variants on matching canvases", async () 
     "SV Mering",
     "SV Schwabegg",
     "SV Untermeitingen",
+    "SpVgg Deuringen",
+    "SpVgg Lagerlechfeld",
+    "SpVgg Langenneufnach",
+    "SpVgg Langerringen",
     "TSV Bobingen",
     "TSV Haunstetten",
     "TSV Königsbrunn",
