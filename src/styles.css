@@ -530,7 +530,12 @@ textarea {
   border-end-end-radius: 2px;
 }
 
-.announcement-text-capital {
+.announcement-text-formats button[data-format="paragraph"] {
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.announcement-text-formats button[data-format="heading"] {
   font-size: 18px;
   font-weight: 700;
 }

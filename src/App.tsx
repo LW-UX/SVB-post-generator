@@ -107,6 +107,12 @@ type PhotoMatchdayState = {
   textPosition: number;
 };
 
+const SVB_LOGOS = {
+  blue: "./assets/svb-logo-blau-1906.svg",
+  white: "./assets/svb-logo-weiss-1906.svg",
+  color: "./assets/svb-logo-farbe-1906.svg",
+};
+
 const OPPONENT_LOGO_FILES = import.meta.glob<string>(
   "./assets/opponents/*.png",
   { eager: true, query: "?url", import: "default" },
@@ -159,6 +165,7 @@ function createOpponentCatalog(): OpponentCatalogEntry[] {
         .replace(/^-|-$/g, "");
       const club = getClubByLogoId(id);
       const displayName = club?.name ?? name;
+      const isSvb = id === "sv-bergheim";
       return {
         id,
         clubId: club?.id,
@@ -167,8 +174,8 @@ function createOpponentCatalog(): OpponentCatalogEntry[] {
           ...createSearchVariants(displayName),
           ...createSearchVariants(name),
         ])),
-        src,
-        negativeSrc: negativeSources.get(fileName),
+        src: isSvb ? SVB_LOGOS.blue : src,
+        negativeSrc: isSvb ? SVB_LOGOS.white : negativeSources.get(fileName),
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name, "de", { sensitivity: "base" }));
@@ -2476,15 +2483,15 @@ export default function Home() {
     if (department === "certificate") return;
 
     const image = new Image();
-    const fileName = department === "general"
-      ? "svb-logo-weiss-1906.svg"
+    const logoSource = department === "general"
+      ? SVB_LOGOS.white
       : postType === "result"
-      ? "svb-logo-farbe-1906.svg"
+      ? SVB_LOGOS.color
       : matchdayDesign === "photo"
-        ? "svb-logo-weiss-1906.svg"
+        ? SVB_LOGOS.white
       : teamDesign === "first"
-        ? "svb-logo-weiss-1906.svg"
-        : "svb-logo-blau-1906.svg";
+        ? SVB_LOGOS.white
+        : SVB_LOGOS.blue;
 
     image.onload = () => {
       setAssets((current) => ({ ...current, clubLogo: image }));
@@ -2492,7 +2499,7 @@ export default function Home() {
     image.onerror = () => {
       setDownloadStatus("Das SVB-Vereinslogo konnte nicht geladen werden.");
     };
-    image.src = new URL(`./assets/${fileName}`, window.location.href).href;
+    image.src = new URL(logoSource, window.location.href).href;
 
     return () => {
       image.onload = null;
@@ -2508,7 +2515,7 @@ export default function Home() {
     image.onerror = () => {
       setDownloadStatus("Das farbige SVB-Vereinslogo konnte nicht geladen werden.");
     };
-    image.src = new URL("./assets/svb-logo-farbe-1906.svg", window.location.href).href;
+    image.src = new URL(SVB_LOGOS.color, window.location.href).href;
 
     return () => {
       image.onload = null;

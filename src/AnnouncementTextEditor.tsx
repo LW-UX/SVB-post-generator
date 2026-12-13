@@ -21,7 +21,7 @@ const extensions = [
 ];
 
 const formats = [
-  { id: "paragraph", icon: "a", label: "Normaltext" },
+  { id: "paragraph", icon: "A", label: "Normaltext" },
   { id: "heading", icon: "A", label: "Große Überschrift" },
   { id: "bulletList", icon: "–", label: "Liste mit Strichen" },
   { id: "orderedList", icon: "1.", label: "Nummerierte Liste" },
@@ -136,6 +136,7 @@ export default function AnnouncementTextEditor({ value, onChange }: Props) {
                 key={option.id}
                 type="button"
                 role="radio"
+                data-format={option.id}
                 aria-checked={format === option.id}
                 aria-label={option.label}
                 title={option.label}
@@ -145,7 +146,7 @@ export default function AnnouncementTextEditor({ value, onChange }: Props) {
                 onKeyDown={handleFormatKeys}
                 onClick={(event) => changeFormat(option.id, event.detail > 0)}
               >
-                <span className={option.id === "heading" ? "announcement-text-capital" : undefined} aria-hidden="true">
+                <span aria-hidden="true">
                   {option.icon}
                 </span>
               </button>

@@ -32,7 +32,7 @@ test("builds a complete, readable GitHub Pages bundle", async () => {
   assert.doesNotMatch(builtCss, /tailwindcss/i);
 });
 
-test("keeps the approved opponent logo variants on matching PNG canvases", async () => {
+test("keeps the approved opponent logo variants on matching canvases", async () => {
   const directory = new URL("../src/assets/opponents/", import.meta.url);
   const clubs = [
     "ASV Hiltenfingen",
@@ -43,6 +43,14 @@ test("keeps the approved opponent logo variants on matching PNG canvases", async
     "ESV Augsburg",
     "FC Hellas",
     "FC Horgau",
+    "FC Kleinaitingen",
+    "FK Srbija",
+    "FSV Großaitingen",
+    "FSV Inningen",
+    "FSV Wehringen",
+    "KSV BiH Augsburg",
+    "KSV Trenk",
+    "Polizei SV",
     "TSV Bobingen",
     "TSV Haunstetten",
     "TSV Königsbrunn",
@@ -59,6 +67,14 @@ test("keeps the approved opponent logo variants on matching PNG canvases", async
     assert.equal(negative.readUInt32BE(16), positive.readUInt32BE(16), `${club}: Breite`);
     assert.equal(negative.readUInt32BE(20), positive.readUInt32BE(20), `${club}: Höhe`);
   }
+
+  const [svbBlue, svbWhite] = await Promise.all(["blau", "weiss"].map((color) =>
+    readFile(new URL(`../public/assets/svb-logo-${color}-1906.svg`, import.meta.url), "utf8"),
+  ));
+  const viewBox = /<svg\b[^>]*\bviewBox="([^"]+)"/;
+  assert.match(svbBlue, viewBox);
+  assert.match(svbWhite, viewBox);
+  assert.equal(svbBlue.match(viewBox)[1], svbWhite.match(viewBox)[1], "SV Bergheim: viewBox");
 });
 
 test("keeps uploads local and supports every requested format", async () => {
