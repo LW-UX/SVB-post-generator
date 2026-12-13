@@ -84,6 +84,10 @@ test("keeps the approved opponent logo variants on matching canvases", async () 
     "TSV Schwabmünchen",
     "TSV Steppach",
     "TSV Straßberg",
+    "TSV Walkertshofen",
+    "Türk SV Bobingen",
+    "Türkspor Augsburg",
+    "VFL Kaufering",
   ];
   for (const club of clubs) {
     const file = encodeURIComponent(`${club}.png`);

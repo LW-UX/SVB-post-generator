@@ -1627,6 +1627,7 @@ function drawAnnouncementSecondSlide(
   );
 
   context.textAlign = "left";
+  const textLeft = width * 0.11;
   const bodyTop = contentTop + headlineHeight + headlineBodyGap;
   context.save();
   if (!fits) {
@@ -1634,14 +1635,16 @@ function drawAnnouncementSecondSlide(
     context.rect(0, bodyTop, width, Math.max(0, contentTop + contentMaxHeight - bodyTop));
     context.clip();
   }
-  bodyLayout.draw(width * 0.11, bodyTop);
+  bodyLayout.draw(textLeft, bodyTop);
   context.restore();
 
   if (form.disclaimer.trim()) {
     setAnnouncementFont(context, 300, 24);
     context.textAlign = "left";
     const disclaimerLines = wrapCanvasText(context, form.disclaimer, width * 0.58);
-    drawLineBlock(context, disclaimerLines, width * 0.04, height * 0.94, 30);
+    const lineHeight = 30;
+    const disclaimerTop = height * 0.94 + lineHeight - lineBlockHeight(disclaimerLines, lineHeight);
+    drawLineBlock(context, disclaimerLines, textLeft, disclaimerTop, lineHeight);
   }
 
   if (colorLogo) {
