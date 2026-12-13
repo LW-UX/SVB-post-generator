@@ -1393,7 +1393,7 @@ function getAnnouncementPhotoLayout(
   const paddingTop = 32;
   const paddingBottom = 54;
   const logoHeight = 124;
-  const logoTitleGap = 22;
+  const logoTitleGap = 32;
   const title = (form.title.trim() || ANNOUNCEMENT_PLACEHOLDERS.title).toUpperCase();
   const titleSize = fitAnnouncementFontToLongestWord(context, title, width * titleMaxWidth, 76, 59, 700);
   const fields: {
