@@ -1,6 +1,8 @@
 import type { ChangeEvent, KeyboardEvent } from "react";
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ImageEditorDialog from "./ImageEditorDialog";
+import { getPlainAnnouncementText, layoutAnnouncementText } from "./announcement-text";
+import type { AnnouncementText } from "./announcement-text";
 import {
   cloneEditableBackground,
   drawEditableBackground,
@@ -31,6 +33,8 @@ import type {
   FixtureHomeAway,
   FixtureOverrides,
 } from "./fixtures";
+
+const AnnouncementTextEditor = lazy(() => import("./AnnouncementTextEditor"));
 
 type PostType = "matchday" | "result";
 type FormatKey = BackgroundFormatKey;
@@ -177,7 +181,7 @@ type AnnouncementFormState = {
   subtitleBold: string;
   subtitleLight: string;
   secondHeadline: string;
-  body: string;
+  body: AnnouncementText;
   disclaimer: string;
 };
 
@@ -1366,21 +1370,59 @@ function drawAnnouncementTitleSlide(
 
 function getAnnouncementBodyLayout(
   context: CanvasRenderingContext2D,
-  text: string,
+  value: AnnouncementText,
   maxWidth: number,
   maxHeight: number,
+  headlineSize: number,
 ) {
-  for (let size = 30; size >= 20; size -= 1) {
-    setAnnouncementFont(context, 300, size);
-    const lines = wrapCanvasText(context, text, maxWidth);
-    const lineHeight = size * 1.28;
-    const height = lineBlockHeight(lines, lineHeight);
-    if (height <= maxHeight || size === 20) {
-      return { size, lines, lineHeight, height };
+  const plain = getPlainAnnouncementText(value);
+  const measure = (text: string, weight: 300 | 700, size: number) => {
+    setAnnouncementFont(context, weight, size);
+    return context.measureText(text).width;
+  };
+
+  function layoutAtSize(size: number) {
+    if (plain !== null) {
+      setAnnouncementFont(context, 300, size);
+      const lines = wrapCanvasText(context, plain || ANNOUNCEMENT_PLACEHOLDERS.body, maxWidth);
+      const lineHeight = size * 1.28;
+      return {
+        height: lineBlockHeight(lines, lineHeight),
+        draw: (x: number, y: number) => {
+          setAnnouncementFont(context, 300, size);
+          drawLineBlock(context, lines, x, y, lineHeight);
+        },
+      };
     }
+
+    const layout = layoutAnnouncementText(
+      value, maxWidth, size, Math.round(headlineSize * size / 30), measure,
+    );
+    return {
+      height: layout.height,
+      draw: (x: number, y: number) => {
+        for (const line of layout.lines) {
+          if (line.marker) {
+            setAnnouncementFont(context, 300, size);
+            context.fillText(line.marker, x + line.markerInset, y);
+          }
+          let runX = x + line.inset;
+          for (const run of line.runs) {
+            setAnnouncementFont(context, run.weight, line.size);
+            context.fillText(run.text, runX, y);
+            runX += context.measureText(run.text).width;
+          }
+          y += line.height;
+        }
+      },
+    };
   }
 
-  return { size: 20, lines: [text], lineHeight: 25.6, height: 25.6 };
+  for (let size = 30; size >= 20; size -= 1) {
+    const layout = layoutAtSize(size);
+    if (layout.height <= maxHeight || size === 20) return layout;
+  }
+  return layoutAtSize(20);
 }
 
 function drawAnnouncementSecondSlide(
@@ -1391,7 +1433,6 @@ function drawAnnouncementSecondSlide(
 ) {
   const { width, height } = FORMATS.post;
   const headlineValue = (form.secondHeadline || ANNOUNCEMENT_PLACEHOLDERS.secondHeadline).toUpperCase();
-  const bodyValue = form.body || ANNOUNCEMENT_PLACEHOLDERS.body;
   const headlineSize = fitAnnouncementFontToLongestWord(
     context,
     headlineValue,
@@ -1424,12 +1465,14 @@ function drawAnnouncementSecondSlide(
   );
   const bodyLayout = getAnnouncementBodyLayout(
     context,
-    bodyValue,
+    form.body,
     width * 0.78,
     bodyMaxHeight,
+    headlineSize,
   );
   const totalHeight = headlineHeight + headlineBodyGap + bodyLayout.height;
-  const contentTop = contentCenterY - totalHeight / 2;
+  const fits = totalHeight <= contentMaxHeight;
+  const contentTop = contentCenterY - Math.min(totalHeight, contentMaxHeight) / 2;
 
   setAnnouncementFont(context, 700, headlineSize);
   drawLineBlock(
@@ -1440,15 +1483,16 @@ function drawAnnouncementSecondSlide(
     headlineLineHeight,
   );
 
-  setAnnouncementFont(context, 300, bodyLayout.size);
   context.textAlign = "left";
-  drawLineBlock(
-    context,
-    bodyLayout.lines,
-    width * 0.11,
-    contentTop + headlineHeight + headlineBodyGap,
-    bodyLayout.lineHeight,
-  );
+  const bodyTop = contentTop + headlineHeight + headlineBodyGap;
+  context.save();
+  if (!fits) {
+    context.beginPath();
+    context.rect(0, bodyTop, width, Math.max(0, contentTop + contentMaxHeight - bodyTop));
+    context.clip();
+  }
+  bodyLayout.draw(width * 0.11, bodyTop);
+  context.restore();
 
   if (form.disclaimer.trim()) {
     setAnnouncementFont(context, 300, 24);
@@ -1490,6 +1534,7 @@ function drawAnnouncementSecondSlide(
 
   context.letterSpacing = "0px";
   context.restore();
+  return fits;
 }
 
 function renderAnnouncementGraphic(
@@ -1527,14 +1572,9 @@ function renderAnnouncementGraphic(
     assets.clubLogo,
     pageCount === 2,
   );
-  if (pageCount === 2) {
-    drawAnnouncementSecondSlide(
-      masterContext,
-      form,
-      assets.colorClubLogo,
-      format.width,
-    );
-  }
+  const fits = pageCount === 2
+    ? drawAnnouncementSecondSlide(masterContext, form, assets.colorClubLogo, format.width)
+    : true;
 
   canvas.width = format.width * scale;
   canvas.height = format.height * scale;
@@ -1551,6 +1591,7 @@ function renderAnnouncementGraphic(
     format.width * scale,
     format.height * scale,
   );
+  return fits;
 }
 
 function drawBadge(
@@ -1883,7 +1924,7 @@ function renderGraphic(
   scale = 1,
 ) {
   if (department === "general") {
-    renderAnnouncementGraphic(
+    return renderAnnouncementGraphic(
       canvas,
       formatKey,
       announcementForm,
@@ -1892,7 +1933,6 @@ function renderGraphic(
       announcementPageCount,
       scale,
     );
-    return;
   }
 
   const format = getGraphicFormat(department, type, formatKey, matchdayDesign);
@@ -2319,6 +2359,7 @@ export default function Home() {
   const [announcementPageCount, setAnnouncementPageCount] =
     useState<AnnouncementPageCount>(2);
   const [announcementPage, setAnnouncementPage] = useState<AnnouncementPage>(1);
+  const [announcementBodyOverflow, setAnnouncementBodyOverflow] = useState(false);
   const [assets, setAssets] = useState<Assets>({
     clubLogo: null,
     colorClubLogo: null,
@@ -2377,7 +2418,7 @@ export default function Home() {
         );
         return;
       }
-      renderGraphic(
+      const fits = renderGraphic(
         canvasRef.current,
         formatKey,
         postType,
@@ -2391,6 +2432,7 @@ export default function Home() {
         announcementPage,
         announcementPageCount,
       );
+      setAnnouncementBodyOverflow(fits === false);
     });
     return () => window.cancelAnimationFrame(animationFrame);
   }, [
@@ -2841,7 +2883,7 @@ export default function Home() {
 
     for (const page of pages) {
       const canvas = document.createElement("canvas");
-      renderGraphic(
+      const fits = renderGraphic(
         canvas,
         formatKey,
         postType,
@@ -2856,6 +2898,10 @@ export default function Home() {
         announcementPageCount,
         exportScale,
       );
+      if (fits === false) {
+        setDownloadStatus("Der Text auf Seite 2 ist zu lang. Bitte kürze ihn vor dem Export.");
+        return;
+      }
       const file = await createPngFile(
         canvas,
         formatKey,
@@ -3342,15 +3388,19 @@ export default function Home() {
                 <span className="field-label">Headline</span>
                 <textarea value={announcementForm.secondHeadline} maxLength={120} rows={2} placeholder={ANNOUNCEMENT_PLACEHOLDERS.secondHeadline} onChange={(event) => updateAnnouncementForm("secondHeadline", event.target.value)} />
               </label>
-              <label className="field-block">
-                <span className="field-label">Fließtext</span>
-                <textarea className="textarea-body" value={announcementForm.body} maxLength={1800} rows={10} placeholder={ANNOUNCEMENT_PLACEHOLDERS.body} onChange={(event) => updateAnnouncementForm("body", event.target.value)} />
-              </label>
+              <Suspense fallback={<p className="helper-text" role="status">Texteditor wird geladen …</p>}>
+                <AnnouncementTextEditor
+                  value={announcementForm.body}
+                  onChange={(value) => updateAnnouncementForm("body", value)}
+                />
+              </Suspense>
               <label className="field-block">
                 <span className="field-label">Disclaimer</span>
                 <textarea value={announcementForm.disclaimer} maxLength={240} rows={2} onChange={(event) => updateAnnouncementForm("disclaimer", event.target.value)} />
               </label>
-              <p className="helper-text">Der Fließtext startet bei 30 px, bleibt als Block mittig ausgerichtet und wird bei Platzmangel automatisch bis auf 20 px verkleinert.</p>
+              {announcementBodyOverflow && (
+                <p className="input-warning" role="status">Der Text passt nicht vollständig auf Seite 2. Kürze ihn oder verwende für längere Passagen das Format Normal.</p>
+              )}
             </div>
           )}
         </section>

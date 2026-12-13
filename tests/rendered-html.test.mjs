@@ -107,7 +107,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /const ANNOUNCEMENT_FIELD_PLACEHOLDERS = \{[\s\S]*?subtitleBold:\s*"z\.B\.: Datum"[\s\S]*?subtitleLight:\s*"z\.B\.: Ort"/);
   assert.match(page, /placeholder=\{ANNOUNCEMENT_FIELD_PLACEHOLDERS\.subtitleBold\}/);
   assert.match(page, /placeholder=\{ANNOUNCEMENT_FIELD_PLACEHOLDERS\.subtitleLight\}/);
-  assert.match(page, /bodyValue = form\.body \|\| ANNOUNCEMENT_PLACEHOLDERS\.body/);
+  assert.match(page, /wrapCanvasText\(context, plain \|\| ANNOUNCEMENT_PLACEHOLDERS\.body, maxWidth\)/);
   assert.match(page, /if \(form\.disclaimer\.trim\(\)\)/);
   assert.match(page, />Fußball</);
   assert.match(page, />Allgemein</);

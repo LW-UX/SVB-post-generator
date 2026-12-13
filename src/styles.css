@@ -477,8 +477,89 @@ textarea {
   min-height: 64px;
 }
 
-.textarea-body {
+.announcement-text-editor {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: #fafbfc;
+}
+
+.announcement-text-editor:focus-within {
+  border-color: #8ca6d8;
+  background: white;
+}
+
+.announcement-text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.announcement-text-actions button {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: var(--navy);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.announcement-text-actions button[aria-pressed="true"] {
+  border-color: #8ca6d8;
+  background: #edf4fa;
+}
+
+.announcement-text-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.announcement-text-surface {
+  position: relative;
+}
+
+.announcement-text-input {
   min-height: 120px;
+  padding: 12px 14px;
+  outline: 0;
+  color: var(--ink);
+  font: 300 14px/1.5 Inter, Arial, Helvetica, sans-serif;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.announcement-text-input h2 {
+  margin: 0;
+  color: inherit;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.16;
+  text-transform: uppercase;
+}
+
+.announcement-text-input strong {
+  font-weight: 700;
+}
+
+.announcement-text-input :is(ul, ol) {
+  margin: 0;
+  padding-inline-start: 1.65em;
+}
+
+.announcement-text-input ul {
+  list-style-type: "–  ";
+}
+
+.announcement-text-placeholder {
+  position: absolute;
+  inset: 12px 14px auto;
+  color: var(--ink-helper);
+  font-size: 14px;
+  pointer-events: none;
 }
 
 input:not([type="file"]):not([type="range"]):hover,
