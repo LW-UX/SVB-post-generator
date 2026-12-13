@@ -424,8 +424,35 @@ label:has(input:focus-visible) .upload-box,
   border-bottom: 0;
 }
 
-.announcement-page-inactive {
-  display: none;
+.announcement-page-count-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  container: announcement-page-count / inline-size;
+}
+
+.announcement-page-count-row .selector-options {
+  flex: none;
+  grid-template-columns: repeat(2, max-content);
+}
+
+.announcement-page-count-row .selector-options button {
+  padding-inline: 3px;
+}
+
+@container announcement-page-count (max-width: 252px) {
+  .announcement-page-count-row .field-label {
+    font-size: 11px;
+    letter-spacing: 0.03em;
+  }
+
+  .announcement-page-count-row .selector-options button {
+    font-size: 11px;
+  }
+}
+
+.announcement-edit-page-control {
+  margin-bottom: 12px;
 }
 
 .form-section h3 {
@@ -1274,14 +1301,6 @@ textarea:focus {
   .form-section {
     padding-right: 18px;
     padding-left: 18px;
-  }
-
-  .announcement-edit-page-control {
-    display: none;
-  }
-
-  .announcement-page-inactive {
-    display: block;
   }
 
   .image-editor-dialog {

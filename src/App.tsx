@@ -1740,46 +1740,26 @@ function renderAnnouncementGraphic(
     ? requestedPageCount
     : 1;
   const renderedPage: AnnouncementPage = pageCount === 2 ? page : 1;
-  const master = document.createElement("canvas");
-  master.width = format.width * pageCount * scale;
-  master.height = format.height * scale;
-  const masterContext = master.getContext("2d");
-  if (!masterContext) return;
-  masterContext.scale(scale, scale);
-
-  drawAnnouncementBackground(
-    masterContext,
-    formatKey,
-    format.width,
-    format.height,
-    pageCount,
-  );
-  let coverOverflow = false;
-  if (form.design === "photo") {
-    coverOverflow = drawAnnouncementPhotoTitleSlide(masterContext, form, assets.clubLogo);
-  } else {
-    drawAnnouncementTitleSlide(masterContext, formatKey, form, assets.clubLogo, pageCount === 2);
-  }
-  const fits = pageCount === 2
-    ? drawAnnouncementSecondSlide(masterContext, form, assets.colorClubLogo, format.width)
-    : true;
-
   canvas.width = format.width * scale;
   canvas.height = format.height * scale;
   const context = canvas.getContext("2d");
   if (!context) return;
-  context.drawImage(
-    master,
-    (renderedPage - 1) * format.width * scale,
-    0,
-    format.width * scale,
-    format.height * scale,
-    0,
-    0,
-    format.width * scale,
-    format.height * scale,
-  );
-  return { coverOverflow, bodyOverflow: !fits };
+  context.scale(scale, scale);
+  // Keep the shared background aligned while drawing onto a single page.
+  context.translate(-(renderedPage - 1) * format.width, 0);
+
+  drawAnnouncementBackground(context, formatKey, format.width, format.height, pageCount);
+  if (renderedPage === 2) {
+    const fits = drawAnnouncementSecondSlide(context, form, assets.colorClubLogo, format.width);
+    return { coverOverflow: false, bodyOverflow: !fits };
+  }
+  if (form.design === "photo") {
+    const coverOverflow = drawAnnouncementPhotoTitleSlide(context, form, assets.clubLogo);
+    return { coverOverflow, bodyOverflow: false };
+  }
+
+  drawAnnouncementTitleSlide(context, formatKey, form, assets.clubLogo, pageCount === 2);
+  return { coverOverflow: false, bodyOverflow: false };
 }
 
 function drawBadge(
@@ -2526,11 +2506,13 @@ function AnnouncementPageControl({
   onChange,
   className,
   label,
+  firstPageLabel = "Seite 1",
 }: {
   page: AnnouncementPage;
   onChange: (page: AnnouncementPage) => void;
   className: string;
   label: string;
+  firstPageLabel?: string;
 }) {
   return (
     <div className={className} role="group" aria-label={label}>
@@ -2542,7 +2524,7 @@ function AnnouncementPageControl({
           aria-pressed={page === option}
           onClick={() => onChange(option)}
         >
-          Seite {option}
+          {option === 1 ? firstPageLabel : "Seite 2"}
         </button>
       ))}
     </div>
@@ -2581,6 +2563,7 @@ export default function Home() {
   const isTwoPageAnnouncement = department === "general"
     && formatKey === "post"
     && renderedAnnouncementPageCount === 2;
+  const isEditingAnnouncementSecondPage = isTwoPageAnnouncement && announcementPage === 2;
   const [announcementCoverOverflow, setAnnouncementCoverOverflow] = useState(false);
   const [announcementBodyOverflow, setAnnouncementBodyOverflow] = useState(false);
   const [announcementImageEditor, setAnnouncementImageEditor] =
@@ -3617,89 +3600,87 @@ export default function Home() {
               {isPhotoAnnouncement ? (
                 <span className="field-label">2 Seiten</span>
               ) : (
-                <div>
+                <div className="announcement-page-count-row">
                   <span className="field-label">Umfang des Posts</span>
-                  <div className="selector-options compact">
+                  <div className="selector-options compact" role="group" aria-label="Umfang des Posts">
                     <button type="button" className={announcementPageCount === 1 ? "active" : ""} aria-pressed={announcementPageCount === 1} onClick={() => chooseAnnouncementPageCount(1)}>1 Seite</button>
                     <button type="button" className={announcementPageCount === 2 ? "active" : ""} aria-pressed={announcementPageCount === 2} onClick={() => chooseAnnouncementPageCount(2)}>2 Seiten</button>
                   </div>
-                </div>
-              )}
-              {isTwoPageAnnouncement && (
-                <div className="field-block announcement-edit-page-control">
-                  <span className="field-label">Seite bearbeiten</span>
-                  <AnnouncementPageControl
-                    page={announcementPage}
-                    onChange={setAnnouncementPage}
-                    className="selector-options compact"
-                    label="Seite zum Bearbeiten auswählen"
-                  />
                 </div>
               )}
             </div>
           )}
 
           {department === "general" && (
-            <div className={`form-section${isTwoPageAnnouncement && announcementPage !== 1 ? " announcement-page-inactive" : ""}`}>
-              <h3>Titelseite</h3>
-              {isPhotoAnnouncement && (
-                <div className="field-block no-top-margin">
-                  <UploadField
-                    id="announcement-photo"
-                    label="Titelbild"
-                    hasImage={Boolean(announcementForm.image)}
-                    onChange={loadAnnouncementImage}
-                    onEdit={editAnnouncementImage}
-                    onRemove={() => {
-                      announcementImageRequestRef.current += 1;
-                      updateAnnouncementForm("image", null);
-                    }}
-                  />
-                </div>
-              )}
-              <label className="field-block no-top-margin">
-                <span className="field-label">Titel</span>
-                <textarea className="textarea-title" value={announcementForm.title} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_PLACEHOLDERS.title} onChange={(event) => updateAnnouncementForm("title", event.target.value)} />
-              </label>
-              <label className="field-block">
-                <span className="field-label">Untere Zeile bold</span>
-                <input value={announcementForm.subtitleBold} maxLength={80} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleBold} onChange={(event) => updateAnnouncementForm("subtitleBold", event.target.value)} />
-              </label>
-              <label className="field-block">
-                <span className="field-label">Untere Zeile light</span>
-                <textarea value={announcementForm.subtitleLight} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleLight} onChange={(event) => updateAnnouncementForm("subtitleLight", event.target.value)} />
-              </label>
-              {isPhotoAnnouncement && announcementCoverOverflow ? (
-                <p className="input-warning" role="status">Der Text passt nicht vollständig auf die Titelseite. Kürze ihn vor dem Export.</p>
-              ) : (
-                <p className="helper-text">
-                  {isPhotoAnnouncement
-                    ? "Die Textfläche passt sich an den Titel und die ausgefüllten Unterzeilen an."
-                    : "Titel und leichte Unterzeile umbrechen automatisch; manuelle Zeilenumbrüche werden übernommen. Das SVB-Logo wird aus den vorhandenen Vereinsdateien eingesetzt."}
-                </p>
-              )}
-            </div>
-          )}
-
-          {isTwoPageAnnouncement && (
-            <div className={`form-section${announcementPage !== 2 ? " announcement-page-inactive" : ""}`}>
-              <h3>Seite 2</h3>
-              <label className="field-block no-top-margin">
-                <span className="field-label">Headline</span>
-                <textarea value={announcementForm.secondHeadline} maxLength={120} rows={2} placeholder={ANNOUNCEMENT_PLACEHOLDERS.secondHeadline} onChange={(event) => updateAnnouncementForm("secondHeadline", event.target.value)} />
-              </label>
-              <Suspense fallback={<p className="helper-text" role="status">Texteditor wird geladen …</p>}>
-                <AnnouncementTextEditor
-                  value={announcementForm.body}
-                  onChange={(value) => updateAnnouncementForm("body", value)}
+            <div className="form-section">
+              {isTwoPageAnnouncement && (
+                <AnnouncementPageControl
+                  page={announcementPage}
+                  onChange={setAnnouncementPage}
+                  className="selector-options compact announcement-edit-page-control"
+                  label="Seite zum Bearbeiten auswählen"
+                  firstPageLabel="Titelseite"
                 />
-              </Suspense>
-              <label className="field-block">
-                <span className="field-label">Disclaimer</span>
-                <textarea value={announcementForm.disclaimer} maxLength={240} rows={2} onChange={(event) => updateAnnouncementForm("disclaimer", event.target.value)} />
-              </label>
-              {announcementBodyOverflow && (
-                <p className="input-warning" role="status">Der Text passt nicht vollständig auf Seite 2. Kürze ihn oder verwende für längere Passagen das Format Normal.</p>
+              )}
+              <h3>{isEditingAnnouncementSecondPage ? "Seite 2" : "Titelseite"}</h3>
+              <div hidden={isEditingAnnouncementSecondPage}>
+                {isPhotoAnnouncement && (
+                  <div className="field-block no-top-margin">
+                    <UploadField
+                      id="announcement-photo"
+                      label="Titelbild"
+                      hasImage={Boolean(announcementForm.image)}
+                      onChange={loadAnnouncementImage}
+                      onEdit={editAnnouncementImage}
+                      onRemove={() => {
+                        announcementImageRequestRef.current += 1;
+                        updateAnnouncementForm("image", null);
+                      }}
+                    />
+                  </div>
+                )}
+                <label className="field-block no-top-margin">
+                  <span className="field-label">Titel</span>
+                  <textarea className="textarea-title" value={announcementForm.title} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_PLACEHOLDERS.title} onChange={(event) => updateAnnouncementForm("title", event.target.value)} />
+                </label>
+                <label className="field-block">
+                  <span className="field-label">Untere Zeile bold</span>
+                  <input value={announcementForm.subtitleBold} maxLength={80} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleBold} onChange={(event) => updateAnnouncementForm("subtitleBold", event.target.value)} />
+                </label>
+                <label className="field-block">
+                  <span className="field-label">Untere Zeile light</span>
+                  <textarea value={announcementForm.subtitleLight} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleLight} onChange={(event) => updateAnnouncementForm("subtitleLight", event.target.value)} />
+                </label>
+                {isPhotoAnnouncement && announcementCoverOverflow ? (
+                  <p className="input-warning" role="status">Der Text passt nicht vollständig auf die Titelseite. Kürze ihn vor dem Export.</p>
+                ) : (
+                  <p className="helper-text">
+                    {isPhotoAnnouncement
+                      ? "Die Textfläche passt sich an den Titel und die ausgefüllten Unterzeilen an."
+                      : "Titel und leichte Unterzeile umbrechen automatisch; manuelle Zeilenumbrüche werden übernommen. Das SVB-Logo wird aus den vorhandenen Vereinsdateien eingesetzt."}
+                  </p>
+                )}
+              </div>
+              {isTwoPageAnnouncement && (
+                <div hidden={!isEditingAnnouncementSecondPage}>
+                  <label className="field-block no-top-margin">
+                    <span className="field-label">Headline</span>
+                    <textarea value={announcementForm.secondHeadline} maxLength={120} rows={2} placeholder={ANNOUNCEMENT_PLACEHOLDERS.secondHeadline} onChange={(event) => updateAnnouncementForm("secondHeadline", event.target.value)} />
+                  </label>
+                  <Suspense fallback={<p className="helper-text" role="status">Texteditor wird geladen …</p>}>
+                    <AnnouncementTextEditor
+                      value={announcementForm.body}
+                      onChange={(value) => updateAnnouncementForm("body", value)}
+                    />
+                  </Suspense>
+                  <label className="field-block">
+                    <span className="field-label">Disclaimer</span>
+                    <textarea value={announcementForm.disclaimer} maxLength={240} rows={2} onChange={(event) => updateAnnouncementForm("disclaimer", event.target.value)} />
+                  </label>
+                  {announcementBodyOverflow && (
+                    <p className="input-warning" role="status">Der Text passt nicht vollständig auf Seite 2. Kürze ihn oder verwende für längere Passagen das Format Normal.</p>
+                  )}
+                </div>
               )}
             </div>
           )}
