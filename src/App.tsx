@@ -50,6 +50,12 @@ type OpponentCatalogEntry = {
   name: string;
   searchVariants: string[];
   src: string;
+  negativeSrc?: string;
+};
+
+type OpponentLogo = {
+  positive: HTMLImageElement;
+  negative?: HTMLImageElement;
 };
 
 type FormState = {
@@ -87,7 +93,7 @@ function isFixtureEditableKey(
 type Assets = {
   clubLogo: HTMLImageElement | null;
   colorClubLogo: HTMLImageElement | null;
-  opponentLogo: HTMLImageElement | null;
+  opponentLogo: OpponentLogo | null;
   matchdayWordmark: HTMLImageElement | null;
   backgroundImage: EditableBackgroundImage | null;
 };
@@ -99,6 +105,11 @@ type PhotoMatchdayState = {
 
 const OPPONENT_LOGO_FILES = import.meta.glob<string>(
   "./assets/opponents/*.png",
+  { eager: true, query: "?url", import: "default" },
+);
+
+const OPPONENT_NEGATIVE_LOGO_FILES = import.meta.glob<string>(
+  "./assets/opponents/negative/*.png",
   { eager: true, query: "?url", import: "default" },
 );
 
@@ -129,10 +140,16 @@ function createSearchVariants(value: string) {
 }
 
 function createOpponentCatalog(): OpponentCatalogEntry[] {
+  const negativeSources = new Map(
+    Object.entries(OPPONENT_NEGATIVE_LOGO_FILES).map(([path, src]) => [
+      path.slice(path.lastIndexOf("/") + 1).normalize("NFC"),
+      src,
+    ]),
+  );
   return Object.entries(OPPONENT_LOGO_FILES)
     .map(([path, src]) => {
-      const fileName = path.split("/").at(-1) ?? path;
-      const name = fileName.replace(/\.png$/i, "").normalize("NFC");
+      const fileName = path.slice(path.lastIndexOf("/") + 1).normalize("NFC");
+      const name = fileName.replace(/\.png$/i, "");
       const id = germanTransliteration(basicSearchValue(name))
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
@@ -147,6 +164,7 @@ function createOpponentCatalog(): OpponentCatalogEntry[] {
           ...createSearchVariants(name),
         ])),
         src,
+        negativeSrc: negativeSources.get(fileName),
       };
     })
     .sort((left, right) => left.name.localeCompare(right.name, "de", { sensitivity: "base" }));
@@ -916,6 +934,11 @@ function drawMatchdayLogo(
   drawImageContained(context, image, centerX, centerY, maxWidth, maxHeight, tintColor);
 }
 
+function getOpponentLogoForInk(logo: OpponentLogo | null, inkColor: string) {
+  if (inkColor === "#ffffff" && logo?.negative) return logo.negative;
+  return logo?.positive ?? null;
+}
+
 function renderMatchdayGraphic(
   context: CanvasRenderingContext2D,
   formatKey: FormatKey,
@@ -969,8 +992,9 @@ function renderMatchdayGraphic(
     context.fill();
   }
 
-  const leftLogo = form.homeAway === "home" ? assets.clubLogo : assets.opponentLogo;
-  const rightLogo = form.homeAway === "home" ? assets.opponentLogo : assets.clubLogo;
+  const opponentLogo = getOpponentLogoForInk(assets.opponentLogo, textColor);
+  const leftLogo = form.homeAway === "home" ? assets.clubLogo : opponentLogo;
+  const rightLogo = form.homeAway === "home" ? opponentLogo : assets.clubLogo;
 
   drawMatchdayText(
     context,
@@ -1625,15 +1649,12 @@ function renderPhotoMatchdayGraphic(
   const dateMonthX = isStory ? wordmarkLeft + 7 : 58;
   const rightLogoX = isStory ? wordmarkRight - (81 / 2) : 995;
   const leftLogoX = isStory ? rightLogoX - 97 : 898;
-  const leftLogo = form.homeAway === "home"
-    ? assets.clubLogo
-    : assets.opponentLogo;
-  const rightLogo = form.homeAway === "home"
-    ? assets.opponentLogo
-    : assets.clubLogo;
+  const opponentLogo = getOpponentLogoForInk(assets.opponentLogo, white);
+  const leftLogo = form.homeAway === "home" ? assets.clubLogo : opponentLogo;
+  const rightLogo = form.homeAway === "home" ? opponentLogo : assets.clubLogo;
   const leftIsClubLogo = form.homeAway === "home";
   const rightIsClubLogo = form.homeAway === "away";
-  const opponentName = assets.opponentLogo ? form.opponentName.trim() : "";
+  const opponentName = opponentLogo ? form.opponentName.trim() : "";
   const separator = form.homeAway === "home" ? "vs." : "@";
   const date = formatPhotoDateParts(form.date);
 
@@ -1799,10 +1820,11 @@ function renderResultGraphic(
       clubMaxHeight,
     );
   }
-  if (assets.opponentLogo) {
+  const opponentLogo = getOpponentLogoForInk(assets.opponentLogo, detailColor);
+  if (opponentLogo) {
     drawImageContained(
       context,
-      assets.opponentLogo,
+      opponentLogo,
       opponentX,
       contentY,
       isWidescreen || isLandscape ? 62 : 66,
@@ -1922,8 +1944,9 @@ function renderGraphic(
 
   const leftName = form.homeAway === "home" ? form.clubName : form.opponentName;
   const rightName = form.homeAway === "home" ? form.opponentName : form.clubName;
-  const leftLogo = form.homeAway === "home" ? assets.clubLogo : assets.opponentLogo;
-  const rightLogo = form.homeAway === "home" ? assets.opponentLogo : assets.clubLogo;
+  const opponentLogo = getOpponentLogoForInk(assets.opponentLogo, inkColor);
+  const leftLogo = form.homeAway === "home" ? assets.clubLogo : opponentLogo;
+  const rightLogo = form.homeAway === "home" ? opponentLogo : assets.clubLogo;
   const leftScore = form.homeAway === "home" ? form.clubScore : form.opponentScore;
   const rightScore = form.homeAway === "home" ? form.opponentScore : form.clubScore;
   const leftIsBrand = form.homeAway === "home";
@@ -2667,10 +2690,14 @@ export default function Home() {
     setDownloadStatus("");
 
     try {
-      const source = await loadImageSource(entry.src);
-      const normalizedLogo = await normalizeOpponentLogo(source);
+      const [source, negative] = await Promise.all([
+        loadImageSource(entry.src),
+        entry.negativeSrc ? loadImageSource(entry.negativeSrc).catch(() => undefined) : undefined,
+      ]);
+      // Prepared pairs already share the same canvas. Cropping each one could change its position.
+      const positive = negative ? source : await normalizeOpponentLogo(source);
       if (requestId !== opponentLoadRequestRef.current) return;
-      setAssets((current) => ({ ...current, opponentLogo: normalizedLogo }));
+      setAssets((current) => ({ ...current, opponentLogo: { positive, negative } }));
     } catch {
       if (requestId !== opponentLoadRequestRef.current) return;
       setSelectedOpponentId(null);
@@ -2692,9 +2719,9 @@ export default function Home() {
 
     void loadImageSource(url)
       .then(normalizeOpponentLogo)
-      .then((normalizedLogo) => {
+      .then((positive) => {
         if (requestId !== opponentLoadRequestRef.current) return;
-        setAssets((current) => ({ ...current, opponentLogo: normalizedLogo }));
+        setAssets((current) => ({ ...current, opponentLogo: { positive } }));
         setDownloadStatus(`„${file.name}“ wurde als Gegnerlogo übernommen.`);
       })
       .catch(() => {
@@ -3145,7 +3172,7 @@ export default function Home() {
                   key={selectedOpponentEntry?.id ?? (assets.opponentLogo ? "custom" : "none")}
                   entries={OPPONENT_CATALOG}
                   selectedEntry={selectedOpponentEntry}
-                  image={assets.opponentLogo}
+                  image={assets.opponentLogo?.positive ?? null}
                   opponentName={form.opponentName}
                   onOpponentNameChange={(value) => updateForm("opponentName", value)}
                   onSelect={(entry) => void chooseOpponent(entry)}

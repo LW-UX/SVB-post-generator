@@ -25,7 +25,7 @@ Browserbasierter Generator für markenkonforme Fußballgrafiken und allgemeine A
 - fest hinterlegte Spielpläne der 1. und 2. Mannschaft für die Saison 2026/27 mit automatischer Übernahme von Spieltag, Datum, Uhrzeit, Spielstätte und Adresse
 - sitzungsweise gemerkte Korrekturen an den vorausgefüllten Spieldaten; Zurücksetzen oder Neuladen stellt die hinterlegten Werte wieder her
 - alternativer lokaler Upload für eigene Gegnerlogos
-- automatische Freistellung, Beschneidung und einfarbige Darstellung des Gegnerlogos in Weiß oder SVB-Blau
+- Gegnerlogos in SVB-Blau und Weiß mit eigenen Weißvarianten für ausgewählte Vereine
 - lokaler Hintergrundbild-Editor für Ergebnismeldungen mit formatabhängigem Verschieben und Zoomen per Maus, Touch oder Tastatur
 - kalibrierte Presets „Retro“ und „Vignette“ mit separat gemerkter Filterstärke; die Standardeinstellung beträgt 85 %
 - identische Bildverarbeitung in Live-Vorschau und PNG-Export, einschließlich lokaler Verkleinerung sehr großer Uploads
@@ -112,8 +112,13 @@ Neue Gegnerlogos werden als blaue PNG-Datei mit transparentem Hintergrund unter
 `src/assets/opponents/` abgelegt. Der Dateiname ohne `.png` ist zugleich der
 sichtbare Vereinsname, daher sollen Umlaute und Großschreibung bereits korrekt
 geschrieben sein, zum Beispiel `TSV Schwabmünchen.png`. Beim nächsten Build
-erscheint die Datei automatisch in der alphabetischen Suche. Eine weiße Kopie
-ist nicht nötig; die benötigte Farbe wird beim Rendern erzeugt.
+erscheint die Datei automatisch in der alphabetischen Suche.
+
+Eine eigene Weißvariante kann unter `src/assets/opponents/negative/` mit
+demselben Dateinamen hinterlegt werden. Beide PNGs brauchen dieselben Pixelmaße
+und dieselbe Position des Wappens auf der transparenten Fläche. Der Generator
+verwendet die Weißvariante automatisch in Layouts mit weißen Logos. Für andere
+Vereine erzeugt er die weiße Darstellung beim Rendern.
 
 Eigene Logos, die über die Oberfläche gewählt werden, werden im Browser
 freigestellt und beschnitten. Sie werden weder hochgeladen noch dauerhaft

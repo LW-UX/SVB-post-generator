@@ -571,6 +571,7 @@ textarea:focus {
 .opponent-search-preview,
 .opponent-option-logo {
   display: grid;
+  grid-template: 100% / 100%;
   place-items: center;
   background: white;
   color: var(--navy);

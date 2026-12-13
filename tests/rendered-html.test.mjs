@@ -32,6 +32,31 @@ test("builds a complete, readable GitHub Pages bundle", async () => {
   assert.doesNotMatch(builtCss, /tailwindcss/i);
 });
 
+test("keeps the approved opponent logo variants on matching PNG canvases", async () => {
+  const directory = new URL("../src/assets/opponents/", import.meta.url);
+  const clubs = [
+    "ASV Hiltenfingen",
+    "BSC Heretsried",
+    "CSC Batzenhofen",
+    "DJK Gebenhofen",
+    "TSV Bobingen",
+    "TSV Haunstetten",
+    "TSV Königsbrunn",
+    "TSV Schwabmünchen",
+  ];
+  for (const club of clubs) {
+    const file = encodeURIComponent(`${club}.png`);
+    const [positive, negative] = await Promise.all([
+      readFile(new URL(file, directory)),
+      readFile(new URL(`negative/${file}`, directory)),
+    ]);
+
+    // The PNG header stores the canvas width and height in the IHDR data.
+    assert.equal(negative.readUInt32BE(16), positive.readUInt32BE(16), `${club}: Breite`);
+    assert.equal(negative.readUInt32BE(20), positive.readUInt32BE(20), `${club}: Höhe`);
+  }
+});
+
 test("keeps uploads local and supports every requested format", async () => {
   const [page, editor, editorDialog, styles, readme, packageJson, workflow, viteConfig, opponentFiles] = await Promise.all([
     readFile(new URL("../src/App.tsx", import.meta.url), "utf8"),
