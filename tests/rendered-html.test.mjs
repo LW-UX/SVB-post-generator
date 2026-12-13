@@ -74,8 +74,16 @@ test("keeps the approved opponent logo variants on matching canvases", async () 
     "TSV Fischach",
     "TSV Göggingen",
     "TSV Haunstetten",
+    "TSV Herbertshofen",
+    "TSV Klosterlechfeld",
     "TSV Königsbrunn",
+    "TSV Kriegshaber",
+    "TSV Leitershofen",
+    "TSV Meitingen",
+    "TSV Pfersee",
     "TSV Schwabmünchen",
+    "TSV Steppach",
+    "TSV Straßberg",
   ];
   for (const club of clubs) {
     const file = encodeURIComponent(`${club}.png`);

@@ -1440,11 +1440,8 @@ function drawAnnouncementPhotoTitleSlide(
 
   if (form.image) {
     drawEditableBackground(context, form.image, "post", width, imageHeight);
-  } else {
-    context.fillStyle = "#edf4fa";
-    context.fillRect(0, 0, width, imageHeight);
+    drawAnnouncementCorner(context, width * ANNOUNCEMENT_TITLE_LAYOUTS.post.cornerTopX);
   }
-  drawAnnouncementCorner(context, width * ANNOUNCEMENT_TITLE_LAYOUTS.post.cornerTopX);
   if (whiteLogo) {
     drawImageContained(context, whiteLogo, width / 2, imageHeight + logoCenterY, 98, logoHeight);
   }
@@ -2991,7 +2988,14 @@ export default function Home() {
       }
     }
 
-    files.forEach(downloadFile);
+    // Mehrere direkt aufeinanderfolgende Downloads brechen in Safari/Chrome den
+    // vorherigen ab (kaputte erste Datei). Deshalb nacheinander mit Pause starten.
+    for (const [index, file] of files.entries()) {
+      if (index > 0) {
+        await new Promise((resolve) => window.setTimeout(resolve, 800));
+      }
+      downloadFile(file);
+    }
     return "downloaded";
   }
 
