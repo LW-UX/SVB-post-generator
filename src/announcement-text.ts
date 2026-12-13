@@ -1,5 +1,7 @@
 import type { JSONContent } from "@tiptap/react";
 
+export const ANNOUNCEMENT_TEXT_TOP_PADDING_RATIO = 0.1;
+
 export type AnnouncementText = string | JSONContent;
 type Weight = 300 | 700;
 
@@ -10,6 +12,7 @@ type Line = {
   runs: Run[];
   size: number;
   height: number;
+  topPadding: number;
   inset: number;
   markerInset: number;
   marker?: string;
@@ -148,7 +151,8 @@ export function layoutAnnouncementText(
   );
   for (const block of blocks) {
     const size = block.heading ? headingSize : bodySize;
-    const lineHeight = size * (block.heading ? 1.16 : 1.28);
+    const topPadding = size * ANNOUNCEMENT_TEXT_TOP_PADDING_RATIO;
+    const lineHeight = size * (block.heading ? 1.16 : 1.28) + topPadding;
     const markerInset = Math.min(Math.max(0, block.indent - 1) * bodySize * 2.2, width / 2);
     const inset = markerInset + block.gutter;
     const runs = block.heading
@@ -161,6 +165,7 @@ export function layoutAnnouncementText(
       runs: part,
       size,
       height: part.length || block.marker ? lineHeight : lineHeight * 0.68,
+      topPadding,
       inset,
       markerInset,
       marker: index === 0 ? block.marker : undefined,

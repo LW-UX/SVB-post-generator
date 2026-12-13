@@ -1,7 +1,11 @@
 import type { ChangeEvent, KeyboardEvent } from "react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import ImageEditorDialog from "./ImageEditorDialog";
-import { getPlainAnnouncementText, layoutAnnouncementText } from "./announcement-text";
+import {
+  ANNOUNCEMENT_TEXT_TOP_PADDING_RATIO,
+  getPlainAnnouncementText,
+  layoutAnnouncementText,
+} from "./announcement-text";
 import type { AnnouncementText } from "./announcement-text";
 import {
   cloneEditableBackground,
@@ -1496,12 +1500,13 @@ function getAnnouncementBodyLayout(
     if (plain !== null) {
       setAnnouncementFont(context, 300, size);
       const lines = wrapCanvasText(context, plain || ANNOUNCEMENT_PLACEHOLDERS.body, maxWidth);
-      const lineHeight = size * 1.28;
+      const topPadding = size * ANNOUNCEMENT_TEXT_TOP_PADDING_RATIO;
+      const lineHeight = size * 1.28 + topPadding;
       return {
         height: lineBlockHeight(lines, lineHeight),
         draw: (x: number, y: number) => {
           setAnnouncementFont(context, 300, size);
-          drawLineBlock(context, lines, x, y, lineHeight);
+          drawLineBlock(context, lines, x, y + topPadding, lineHeight);
         },
       };
     }
@@ -1513,14 +1518,15 @@ function getAnnouncementBodyLayout(
       height: layout.height,
       draw: (x: number, y: number) => {
         for (const line of layout.lines) {
+          const textY = y + line.topPadding;
           if (line.marker) {
             setAnnouncementFont(context, 300, size);
-            context.fillText(line.marker, x + line.markerInset, y);
+            context.fillText(line.marker, x + line.markerInset, textY);
           }
           let runX = x + line.inset;
           for (const run of line.runs) {
             setAnnouncementFont(context, run.weight, line.size);
-            context.fillText(run.text, runX, y);
+            context.fillText(run.text, runX, textY);
             runX += context.measureText(run.text).width;
           }
           y += line.height;
