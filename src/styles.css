@@ -592,11 +592,11 @@ textarea {
 
 .announcement-text-input :is(ul, ol) {
   margin: 0;
-  padding-inline-start: 1.65em;
+  padding-inline-start: 1.35em;
 }
 
 .announcement-text-input ul {
-  list-style-type: "–  ";
+  list-style-type: "– ";
 }
 
 .announcement-text-placeholder {

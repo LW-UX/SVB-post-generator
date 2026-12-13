@@ -4,7 +4,7 @@ export type AnnouncementText = string | JSONContent;
 type Weight = 300 | 700;
 
 type Run = { text: string; weight: Weight };
-type Block = { runs: Run[]; heading: boolean; indent: number; marker?: string };
+type Block = { runs: Run[]; heading: boolean; indent: number; gutter: number; marker?: string };
 type Word = { runs: Run[]; space: Run | null };
 type Line = {
   runs: Run[];
@@ -26,15 +26,20 @@ export function announcementTextDocument(value: AnnouncementText): JSONContent {
   };
 }
 
-function getTextBlocks(document: JSONContent) {
+function getTextBlocks(
+  document: JSONContent,
+  measureGutter: (markers: string[]) => number = () => 0,
+) {
   const blocks: Block[] = [];
-  function addNode(node: JSONContent, indent = 0, marker?: string) {
+  function addNode(node: JSONContent, indent = 0, gutter = 0, marker?: string) {
     if (node.type === "bulletList" || node.type === "orderedList") {
       const start = Number(node.attrs?.start) || 1;
-      node.content?.forEach((item, index) => {
+      const items = node.content ?? [];
+      const markers = items.map((_, index) => node.type === "bulletList" ? "–" : `${start + index}.`);
+      const listGutter = measureGutter(markers);
+      items.forEach((item, index) => {
         item.content?.forEach((child, childIndex) => {
-          const label = node.type === "bulletList" ? "–" : `${start + index}.`;
-          addNode(child, indent + 1, childIndex === 0 ? label : undefined);
+          addNode(child, indent + 1, listGutter, childIndex === 0 ? markers[index] : undefined);
         });
       });
       return;
@@ -44,7 +49,7 @@ function getTextBlocks(document: JSONContent) {
       text: inline.type === "hardBreak" ? "\n" : inline.text ?? "",
       weight: heading || inline.marks?.some((mark) => mark.type === "bold") ? 700 : 300,
     }));
-    blocks.push({ runs, heading, indent, marker });
+    blocks.push({ runs, heading, indent, gutter, marker });
   }
   document.content?.forEach((node) => addNode(node));
   return blocks;
@@ -138,12 +143,14 @@ export function layoutAnnouncementText(
   measure: (text: string, weight: Weight, size: number) => number,
 ) {
   const lines: Line[] = [];
-  for (const block of getTextBlocks(announcementTextDocument(value))) {
+  const blocks = getTextBlocks(announcementTextDocument(value), (markers) =>
+    markers.reduce((width, marker) => Math.max(width, measure(marker, 300, bodySize)), 0) + bodySize * 0.28
+  );
+  for (const block of blocks) {
     const size = block.heading ? headingSize : bodySize;
     const lineHeight = size * (block.heading ? 1.16 : 1.28);
     const markerInset = Math.min(Math.max(0, block.indent - 1) * bodySize * 2.2, width / 2);
-    const listGutter = Math.max(bodySize * 2.2, measure(block.marker ?? "", 300, bodySize) + bodySize * 0.6);
-    const inset = markerInset + (block.indent ? listGutter : 0);
+    const inset = markerInset + block.gutter;
     const runs = block.heading
       ? block.runs.map((run) => ({ ...run, text: run.text.toLocaleUpperCase("de") }))
       : block.runs;

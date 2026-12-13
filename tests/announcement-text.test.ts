@@ -56,4 +56,6 @@ test("list markers are drawn once, and wrapped list text keeps the hanging inden
   equal(lines[0].inset, lines[1].inset);
   equal(lines[1].marker, undefined);
   equal(markerLines[1].inset, markerLines[2].inset);
+  ok(markerLines[0].inset < 30);
+  ok(markerLines[1].inset < 60);
 });
