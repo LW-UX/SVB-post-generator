@@ -491,25 +491,65 @@ textarea {
 .announcement-text-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   padding: 6px;
   border-bottom: 1px solid var(--line);
 }
 
+.announcement-text-formats {
+  display: inline-flex;
+  border: 1px solid #8ca6d8;
+  border-radius: 3px;
+}
+
 .announcement-text-actions button {
-  min-height: 32px;
-  padding: 0 9px;
-  border: 1px solid transparent;
-  border-radius: 2px;
+  position: relative;
+  min-width: 36px;
+  min-height: 34px;
+  padding: 0 7px;
+  border: 0;
   background: transparent;
   color: var(--navy);
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1;
   cursor: pointer;
 }
 
-.announcement-text-actions button[aria-pressed="true"] {
-  border-color: #8ca6d8;
-  background: #edf4fa;
+.announcement-text-formats button + button {
+  border-inline-start: 1px solid #8ca6d8;
+}
+
+.announcement-text-formats button:first-child {
+  border-start-start-radius: 2px;
+  border-end-start-radius: 2px;
+}
+
+.announcement-text-formats button:last-child {
+  border-start-end-radius: 2px;
+  border-end-end-radius: 2px;
+}
+
+.announcement-text-capital {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.announcement-text-actions .announcement-text-bold {
+  font-size: 17px;
+  border: 1px solid #8ca6d8;
+  border-radius: 3px;
+}
+
+.announcement-text-actions button:is([aria-checked="true"], [aria-pressed="true"]) {
+  background: var(--navy);
+  color: white;
+}
+
+.announcement-text-actions button:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
 }
 
 .announcement-text-actions button:disabled {
