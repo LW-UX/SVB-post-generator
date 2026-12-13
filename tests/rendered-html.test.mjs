@@ -341,11 +341,11 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /function isFirefoxOnAndroid\(\)/);
   assert.match(page, /application\/x-binary/);
   assert.match(page, /„\$\{files\[0\]\.name\}“ wurde heruntergeladen/);
-  assert.match(page, /files\.forEach\(downloadFile\)/);
+  assert.match(page, /await waitForDownloadDialog\(\)/);
   assert.match(page, /const pages: AnnouncementPage\[\] = isTwoPageAnnouncement \? \[1, 2\] : \[1\]/);
   assert.match(page, /Beide Seiten speichern \/ teilen/);
   assert.match(page, /Beide PNGs herunterladen/);
-  assert.match(page, /Allgemein Ankuendigung\$\{pagePart\}\.png/);
+  assert.match(page, /`SVB-\$\{announcementFileTitle\(announcementForm\.title\)\}\$\{pagePart\}\.png`/);
   assert.match(readme, /allow="web-share"/);
   assert.match(readme, /Gegnerlogos ergänzen/);
   assert.match(readme, /src\/assets\/opponents\//);

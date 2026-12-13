@@ -1,6 +1,7 @@
 import type { ChangeEvent, KeyboardEvent } from "react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ImageEditorDialog from "./ImageEditorDialog";
+import { createZip } from "./zip";
 import { getPlainAnnouncementText, layoutAnnouncementText } from "./announcement-text";
 import type { AnnouncementText } from "./announcement-text";
 import {
@@ -43,7 +44,7 @@ type TeamDesign = "first" | "second";
 type MatchdayDesign = "classic" | "photo";
 type PhotoEdge = "top" | "bottom";
 type DateDisplay = "date-time" | "day-date" | "custom";
-type ExportAction = "shared" | "downloaded" | "cancelled";
+type ExportAction = "shared" | "downloaded" | "zipped" | "cancelled";
 type Department = "football" | "general" | "certificate";
 type AnnouncementPageCount = 1 | 2;
 type AnnouncementPage = 1 | 2;
@@ -582,6 +583,13 @@ function subscribeToFileShareSupport() {
   return () => {};
 }
 
+function isMobileDevice() {
+  if (typeof navigator === "undefined") return false;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  // iPadOS meldet sich als Mac, hat aber Touch.
+  return /Macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+}
+
 function isFirefoxOnAndroid() {
   if (typeof navigator === "undefined") return false;
   return /Android/i.test(navigator.userAgent) && /Firefox\/\d+/i.test(navigator.userAgent);
@@ -603,6 +611,50 @@ function downloadFile(file: File) {
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+// Wartet nach einem Download, bis ein eventuell geöffneter Speichern-Dialog
+// wieder geschlossen ist (Fenster verliert und bekommt den Fokus zurück).
+// Erscheint kein Dialog, geht es nach kurzer Pause weiter.
+function waitForDownloadDialog() {
+  return new Promise<void>((resolve) => {
+    let dialogOpen = false;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+      window.clearTimeout(noDialogTimer);
+      window.setTimeout(resolve, 300);
+    };
+    const onBlur = () => {
+      dialogOpen = true;
+      window.clearTimeout(noDialogTimer);
+    };
+    const onFocus = () => {
+      if (dialogOpen) finish();
+    };
+    const noDialogTimer = window.setTimeout(finish, 800);
+    // Sicherheitsnetz, falls der Fokus nie zurückkommt.
+    window.setTimeout(finish, 60_000);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+  });
+}
+
+// Titel der Ankündigung als Dateinamen-Teil: Zeilenumbrüche zu Leerzeichen,
+// im Dateisystem unzulässige Zeichen entfernen und die Länge begrenzen.
+function announcementFileTitle(title: string) {
+  const cleaned = title
+    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Ankuendigung";
+  if (cleaned.length <= 60) return cleaned;
+  const cut = cleaned.slice(0, 60);
+  const lastSpace = cut.lastIndexOf(" ");
+  return (lastSpace > 30 ? cut.slice(0, lastSpace) : cut).trim();
 }
 
 function fitFont(
@@ -2822,8 +2874,15 @@ export default function Home() {
     try {
       const image = await loadEditableBackground(file);
       if (requestId !== announcementImageRequestRef.current) return;
-      updateAnnouncementForm("image", image);
-      setDownloadStatus("Titelbild wurde übernommen.");
+      const context = document.createElement("canvas").getContext("2d");
+      if (!context) {
+        updateAnnouncementForm("image", image);
+        setDownloadStatus("Titelbild wurde übernommen.");
+        return;
+      }
+      const { imageHeight } = getAnnouncementPhotoLayout(context, { ...announcementForm, image });
+      setAnnouncementImageEditor({ image, height: imageHeight });
+      setDownloadStatus("");
     } catch {
       if (requestId !== announcementImageRequestRef.current) return;
       setDownloadStatus("Dieses Bildformat konnte nicht gelesen werden.");
@@ -2948,11 +3007,8 @@ export default function Home() {
 
   function fileName(key: FormatKey, page?: AnnouncementPage) {
     if (department === "general") {
-      const pagePart = page ? ` Seite ${page}` : "";
-      if (isPhotoAnnouncement) {
-        return `SVB ${FORMAT_FILE_NAMES[key]} Allgemein Ankuendigung mit Bild${pagePart}.png`;
-      }
-      return `SVB ${FORMAT_FILE_NAMES[key]} Allgemein Ankuendigung${pagePart}.png`;
+      const pagePart = page ? `-S${page}` : "";
+      return `SVB-${announcementFileTitle(announcementForm.title)}${pagePart}.png`;
     }
 
     const team = teamDesign === "first" ? "Erste" : "Zweite";
@@ -2988,12 +3044,24 @@ export default function Home() {
       }
     }
 
-    // Mehrere direkt aufeinanderfolgende Downloads brechen in Safari/Chrome den
-    // vorherigen ab (kaputte erste Datei). Deshalb nacheinander mit Pause starten.
+    if (files.length === 1) {
+      downloadFile(files[0]);
+      return "downloaded";
+    }
+
+    // Am Computer mehrere Dateien als ein ZIP-Paket: ein einziger
+    // Download-Dialog. Auf Handys ohne Teilen-Dialog lassen sich ZIPs schlecht
+    // öffnen, dort werden die PNGs einzeln nacheinander geladen.
+    if (!isMobileDevice()) {
+      const zipName = files[0].name.replace(/(-S\d+)?\.png$/, "") + ".zip";
+      downloadFile(await createZip(files, zipName));
+      return "zipped";
+    }
+
+    // Nächste Datei erst, wenn ein eventueller Speichern-Dialog geschlossen
+    // ist; gleichzeitige Downloads brechen in manchen Browsern die erste ab.
     for (const [index, file] of files.entries()) {
-      if (index > 0) {
-        await new Promise((resolve) => window.setTimeout(resolve, 800));
-      }
+      if (index > 0) await waitForDownloadDialog();
       downloadFile(file);
     }
     return "downloaded";
@@ -3032,7 +3100,7 @@ export default function Home() {
         const action = await saveFiles([file]);
         if (action === "shared") {
           setDownloadStatus("Die PDF-Urkunde wurde gespeichert oder geteilt.");
-        } else if (action === "downloaded") {
+        } else if (action === "downloaded" || action === "zipped") {
           setDownloadStatus(`„${file.name}“ wurde heruntergeladen.`);
         } else {
           setDownloadStatus("Speichern wurde abgebrochen.");
@@ -3109,6 +3177,8 @@ export default function Home() {
           ? "Beide Seiten wurden als einzelne PNG-Dateien heruntergeladen."
           : `„${files[0].name}“ wurde heruntergeladen.`,
       );
+    } else if (action === "zipped") {
+      setDownloadStatus("Beide Seiten wurden als ZIP-Paket heruntergeladen.");
     } else {
       setDownloadStatus("Speichern wurde abgebrochen.");
     }
