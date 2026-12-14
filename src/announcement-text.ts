@@ -67,6 +67,23 @@ export function getPlainAnnouncementText(value: AnnouncementText): string | null
   return blocks.map((block) => block.runs.map((run) => run.text).join("")).join("\n");
 }
 
+export function hasAnnouncementText(value: AnnouncementText): boolean {
+  if (typeof value === "string") return Boolean(value.trim());
+  return getTextBlocks(value).some((block) => block.runs.some((run) => run.text.trim()));
+}
+
+export function joinAnnouncementText(left: AnnouncementText, right: AnnouncementText): AnnouncementText {
+  if (!hasAnnouncementText(right)) return hasAnnouncementText(left) ? left : "";
+  if (!hasAnnouncementText(left)) return right;
+  return {
+    type: "doc",
+    content: [
+      ...(announcementTextDocument(left).content ?? []),
+      ...(announcementTextDocument(right).content ?? []),
+    ],
+  };
+}
+
 function pushRun(target: Run[], run: Run) {
   const last = target.at(-1);
   if (last?.weight === run.weight) last.text += run.text;

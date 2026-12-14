@@ -4,6 +4,8 @@ import ImageEditorDialog from "./ImageEditorDialog";
 import {
   ANNOUNCEMENT_TEXT_TOP_PADDING_RATIO,
   getPlainAnnouncementText,
+  hasAnnouncementText,
+  joinAnnouncementText,
   layoutAnnouncementText,
 } from "./announcement-text";
 import type { AnnouncementText } from "./announcement-text";
@@ -51,6 +53,7 @@ type Department = "football" | "general" | "certificate";
 type AnnouncementPageCount = 1 | 2;
 type AnnouncementPage = 1 | 2;
 type AnnouncementDesign = "classic" | "photo";
+type FlyerColumns = 1 | 2;
 
 type OpponentCatalogEntry = {
   id: string;
@@ -190,6 +193,13 @@ const OPPONENT_CATALOG = createOpponentCatalog();
 type AnnouncementFormState = {
   design: AnnouncementDesign;
   image: EditableBackgroundImage | null;
+  photoPageCount: AnnouncementPageCount;
+  flyer: {
+    columns: FlyerColumns;
+    singleText: AnnouncementText | null;
+    left: AnnouncementText;
+    right: AnnouncementText;
+  };
   title: string;
   subtitleBold: string;
   subtitleLight: string;
@@ -278,6 +288,8 @@ const INITIAL_PHOTO_MATCHDAY_STATE: PhotoMatchdayState = {
 const INITIAL_ANNOUNCEMENT_FORM: AnnouncementFormState = {
   design: "classic",
   image: null,
+  photoPageCount: 2,
+  flyer: { columns: 1, singleText: null, left: "", right: "" },
   title: "",
   subtitleBold: "",
   subtitleLight: "",
@@ -584,13 +596,14 @@ function downloadFile(file: File) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function DownloadButton({ label, onClick }: { label: string; onClick: () => void }) {
+function DownloadButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
   return (
     <button
       className="primary-button preview-download-button"
       type="button"
       aria-label={`${label} herunterladen`}
       onClick={onClick}
+      disabled={disabled}
     >
       <svg
         aria-hidden="true"
@@ -1550,6 +1563,137 @@ function drawAnnouncementPhotoTitleSlide(
   return overflow;
 }
 
+function getRichAnnouncementTextLayout(
+  context: CanvasRenderingContext2D,
+  value: AnnouncementText,
+  width: number,
+  bodySize: number,
+  headingSize: number,
+) {
+  const layout = layoutAnnouncementText(
+    value, width, bodySize, headingSize,
+    (text, weight, size) => {
+      setAnnouncementFont(context, weight, size);
+      return measureAnnouncementText(context, text);
+    },
+    (text) => {
+      setAnnouncementFont(context, 300, bodySize);
+      return context.measureText(text).width;
+    },
+  );
+  return {
+    height: layout.height,
+    draw: (x: number, y: number, centered = false) => {
+      for (const line of layout.lines) {
+        const textY = y + line.topPadding;
+        let lineX = x;
+        if (centered) {
+          const visibleInset = line.marker ? line.markerInset : line.inset;
+          const textWidth = line.runs.reduce((total, run) => {
+            setAnnouncementFont(context, run.weight, line.size);
+            return total + measureAnnouncementText(context, run.text);
+          }, 0);
+          lineX -= visibleInset + (textWidth + line.inset - visibleInset) / 2;
+        }
+        if (line.marker) {
+          setAnnouncementFont(context, 300, bodySize);
+          context.fillText(line.marker, lineX + line.markerInset, textY);
+        }
+        let runX = lineX + line.inset;
+        for (const run of line.runs) {
+          setAnnouncementFont(context, run.weight, line.size);
+          drawAnnouncementText(context, run.text, runX, textY);
+          runX += measureAnnouncementText(context, run.text);
+        }
+        y += line.height;
+      }
+    },
+  };
+}
+
+function getAnnouncementFlyerText(flyer: AnnouncementFormState["flyer"]) {
+  return flyer.singleText ?? joinAnnouncementText(flyer.left, flyer.right);
+}
+
+function getAnnouncementFlyerLayout(
+  context: CanvasRenderingContext2D,
+  form: AnnouncementFormState,
+) {
+  const { width, height } = FORMATS.post;
+  const paddingTop = 42;
+  const paddingBottom = 46;
+  const titleWidth = width * 0.9;
+  const title = (form.title.trim() || ANNOUNCEMENT_PLACEHOLDERS.title).toLocaleUpperCase("de");
+  const titleSize = fitAnnouncementFontToLongestWord(context, title, titleWidth, 76, 59, 700);
+  const titleLines = wrapCanvasText(context, title, titleWidth);
+  const titleLineHeight = titleSize * 1.16;
+  const titleHeight = lineBlockHeight(titleLines, titleLineHeight);
+
+  const { flyer } = form;
+  const centered = flyer.columns === 1;
+  const values = centered ? [getAnnouncementFlyerText(flyer)] : [flyer.left, flyer.right];
+  const margin = width * 0.08;
+  const columnGap = width * 0.06;
+  const contentWidth = width - 2 * margin;
+  const columnWidth = centered ? contentWidth : (contentWidth - columnGap) / 2;
+  const headingSize = centered ? 58 : 50;
+  const columns = values.map((value, index) => ({
+    x: centered ? width / 2 : margin + index * (columnWidth + columnGap),
+    layout: hasAnnouncementText(value)
+      ? getRichAnnouncementTextLayout(context, value, columnWidth, 44, headingSize)
+      : null,
+  }));
+  const bodyHeight = Math.max(...columns.map(({ layout }) => layout?.height ?? 0));
+  const bodyTop = paddingTop + titleHeight + (bodyHeight ? 30 : 0);
+  const panelHeight = bodyTop + bodyHeight + paddingBottom;
+  const minImageHeight = height * 2 / 5;
+  const imageHeight = Math.max(minImageHeight, Math.floor(height - panelHeight));
+  return {
+    imageHeight,
+    overflow: panelHeight > height - minImageHeight,
+    draw: () => {
+      context.save();
+      context.beginPath();
+      context.rect(0, imageHeight, width, height - imageHeight - paddingBottom);
+      context.clip();
+      context.fillStyle = "#ffffff";
+      context.textBaseline = "top";
+      context.textAlign = "center";
+      setAnnouncementFont(context, 700, titleSize);
+      drawLineBlock(context, titleLines, width / 2, imageHeight + paddingTop, titleLineHeight);
+
+      context.textAlign = "left";
+      for (const { x, layout } of columns) {
+        layout?.draw(x, imageHeight + bodyTop, centered);
+      }
+      context.restore();
+    },
+  };
+}
+
+function drawAnnouncementFlyer(
+  context: CanvasRenderingContext2D,
+  form: AnnouncementFormState,
+  colorLogo: HTMLImageElement | null,
+) {
+  const { width } = FORMATS.post;
+  const layout = getAnnouncementFlyerLayout(context, form);
+  if (form.image) {
+    drawEditableBackground(context, form.image, "post", width, layout.imageHeight);
+  } else {
+    context.fillStyle = IMAGE_PLACEHOLDER_COLOR;
+    context.fillRect(0, 0, width, layout.imageHeight);
+  }
+  const cornerWidth = width * ANNOUNCEMENT_TITLE_LAYOUTS.post.cornerTopX;
+  const cornerHeight = cornerWidth * Math.tan((MATCHDAY_ANGLE_DEGREES * Math.PI) / 180);
+  drawAnnouncementCorner(context, cornerWidth);
+  if (colorLogo) {
+    drawImageContained(context, colorLogo, cornerWidth / 3, cornerHeight / 3, cornerWidth * 0.31, cornerHeight * 0.36);
+  }
+  layout.draw();
+  return layout.overflow;
+}
+
 function getAnnouncementBodyLayout(
   context: CanvasRenderingContext2D,
   value: AnnouncementText,
@@ -1574,36 +1718,9 @@ function getAnnouncementBodyLayout(
       };
     }
 
-    const layout = layoutAnnouncementText(
-      value, maxWidth, size, Math.round(headlineSize * size / 30),
-      (text, weight, size) => {
-        setAnnouncementFont(context, weight, size);
-        return measureAnnouncementText(context, text);
-      },
-      (text) => {
-        setAnnouncementFont(context, 300, size);
-        return context.measureText(text).width;
-      },
+    return getRichAnnouncementTextLayout(
+      context, value, maxWidth, size, Math.round(headlineSize * size / 30),
     );
-    return {
-      height: layout.height,
-      draw: (x: number, y: number) => {
-        for (const line of layout.lines) {
-          const textY = y + line.topPadding;
-          if (line.marker) {
-            setAnnouncementFont(context, 300, size);
-            context.fillText(line.marker, x + line.markerInset, textY);
-          }
-          let runX = x + line.inset;
-          for (const run of line.runs) {
-            setAnnouncementFont(context, run.weight, line.size);
-            drawAnnouncementText(context, run.text, runX, textY);
-            runX += measureAnnouncementText(context, run.text);
-          }
-          y += line.height;
-        }
-      },
-    };
   }
 
   for (let size = 30; size >= 20; size -= 1) {
@@ -1754,7 +1871,9 @@ function renderAnnouncementGraphic(
     return { coverOverflow: false, bodyOverflow: !fits };
   }
   if (form.design === "photo") {
-    const coverOverflow = drawAnnouncementPhotoTitleSlide(context, form, assets.clubLogo);
+    const coverOverflow = pageCount === 1
+      ? drawAnnouncementFlyer(context, form, assets.colorClubLogo)
+      : drawAnnouncementPhotoTitleSlide(context, form, assets.clubLogo);
     return { coverOverflow, bodyOverflow: false };
   }
 
@@ -2559,7 +2678,9 @@ export default function Home() {
     useState<AnnouncementPageCount>(2);
   const [announcementPage, setAnnouncementPage] = useState<AnnouncementPage>(1);
   const isPhotoAnnouncement = department === "general" && announcementForm.design === "photo";
-  const renderedAnnouncementPageCount = isPhotoAnnouncement ? 2 : announcementPageCount;
+  const renderedAnnouncementPageCount = isPhotoAnnouncement ? announcementForm.photoPageCount : announcementPageCount;
+  const isAnnouncementFlyer = isPhotoAnnouncement && renderedAnnouncementPageCount === 1;
+  const flyerText = useMemo(() => getAnnouncementFlyerText(announcementForm.flyer), [announcementForm.flyer]);
   const isTwoPageAnnouncement = department === "general"
     && formatKey === "post"
     && renderedAnnouncementPageCount === 2;
@@ -2832,8 +2953,41 @@ export default function Home() {
   }
 
   function chooseAnnouncementPageCount(pageCount: AnnouncementPageCount) {
+    if (isPhotoAnnouncement) {
+      if (announcementForm.photoPageCount === pageCount) return;
+      setAnnouncementForm((current) => ({
+        ...current,
+        photoPageCount: pageCount,
+        body: pageCount === 2 ? getAnnouncementFlyerText(current.flyer) : current.body,
+      }));
+      setAnnouncementPage(pageCount);
+      setDownloadStatus("");
+      return;
+    }
     setAnnouncementPageCount(pageCount);
     if (pageCount === 1) setAnnouncementPage(1);
+  }
+
+  function chooseAnnouncementFlyerColumns(columns: FlyerColumns) {
+    setAnnouncementForm((current) => {
+      const { flyer } = current;
+      if (flyer.columns === columns) return current;
+      // Restore the column split when the merged text stayed untouched.
+      const nextFlyer = columns === 2 && flyer.singleText !== null
+        ? { columns, left: flyer.singleText, right: "", singleText: null }
+        : { ...flyer, columns };
+      return { ...current, flyer: nextFlyer };
+    });
+  }
+
+  function updateAnnouncementFlyerText(
+    field: "singleText" | "left" | "right",
+    value: AnnouncementText,
+  ) {
+    setAnnouncementForm((current) => ({
+      ...current,
+      flyer: { ...current.flyer, [field]: value },
+    }));
   }
 
   function chooseType(type: PostType) {
@@ -2904,7 +3058,9 @@ export default function Home() {
         setDownloadStatus("Titelbild wurde übernommen.");
         return;
       }
-      const { imageHeight } = getAnnouncementPhotoLayout(context, { ...announcementForm, image });
+      const { imageHeight } = isAnnouncementFlyer
+        ? getAnnouncementFlyerLayout(context, announcementForm)
+        : getAnnouncementPhotoLayout(context, announcementForm);
       setAnnouncementImageEditor({ image, height: imageHeight });
       setDownloadStatus("");
     } catch {
@@ -2917,7 +3073,9 @@ export default function Home() {
     if (!announcementForm.image) return;
     const context = document.createElement("canvas").getContext("2d");
     if (!context) return;
-    const { imageHeight } = getAnnouncementPhotoLayout(context, announcementForm);
+    const { imageHeight } = isAnnouncementFlyer
+      ? getAnnouncementFlyerLayout(context, announcementForm)
+      : getAnnouncementPhotoLayout(context, announcementForm);
     setAnnouncementImageEditor({ image: announcementForm.image, height: imageHeight });
   }
 
@@ -3088,11 +3246,11 @@ export default function Home() {
   async function downloadPng(page: AnnouncementPage = 1) {
     if (page === 1 && isPhotoAnnouncement) {
       if (!announcementForm.image) {
-        setDownloadStatus("Wähle ein Titelbild für Seite 1.");
+        setDownloadStatus(isAnnouncementFlyer ? "Wähle ein Bild für den Flyer." : "Wähle ein Titelbild für Seite 1.");
         return;
       }
       if (!announcementForm.title.trim()) {
-        setDownloadStatus("Gib einen Titel für Seite 1 ein.");
+        setDownloadStatus(isAnnouncementFlyer ? "Gib einen Titel für den Flyer ein." : "Gib einen Titel für Seite 1 ein.");
         return;
       }
     }
@@ -3121,7 +3279,7 @@ export default function Home() {
         exportScale,
       );
       if (page === 1 && layout?.coverOverflow) {
-        setDownloadStatus("Der Text auf der Titelseite ist zu lang. Bitte kürze ihn vor dem Export.");
+        setDownloadStatus(isAnnouncementFlyer ? "" : "Der Text auf der Titelseite ist zu lang. Bitte kürze ihn vor dem Export.");
         return;
       }
       if (page === 2 && layout?.bodyOverflow) {
@@ -3322,7 +3480,11 @@ export default function Home() {
                   <DownloadButton label="PNG 2" onClick={() => downloadPng(2)} />
                 </>
               ) : (
-                <DownloadButton label="PNG" onClick={() => downloadPng()} />
+                <DownloadButton
+                  label="PNG"
+                  disabled={isAnnouncementFlyer && (!fontReady || announcementCoverOverflow)}
+                  onClick={() => downloadPng()}
+                />
               )}
             </div>
           </div>
@@ -3597,17 +3759,13 @@ export default function Home() {
           {department === "general" && formatKey === "post" && (
             <div className="form-section">
               <h3>Seiten</h3>
-              {isPhotoAnnouncement ? (
-                <span className="field-label">2 Seiten</span>
-              ) : (
-                <div className="field-switch-row">
-                  <span className="field-label">Umfang des Posts</span>
-                  <div className="selector-options compact" role="group" aria-label="Umfang des Posts">
-                    <button type="button" className={announcementPageCount === 1 ? "active" : ""} aria-pressed={announcementPageCount === 1} onClick={() => chooseAnnouncementPageCount(1)}>1 Seite</button>
-                    <button type="button" className={announcementPageCount === 2 ? "active" : ""} aria-pressed={announcementPageCount === 2} onClick={() => chooseAnnouncementPageCount(2)}>2 Seiten</button>
-                  </div>
+              <div className="field-switch-row">
+                <span className="field-label">Umfang des Posts</span>
+                <div className="selector-options compact" role="group" aria-label="Umfang des Posts">
+                  <button type="button" className={renderedAnnouncementPageCount === 1 ? "active" : ""} aria-pressed={renderedAnnouncementPageCount === 1} onClick={() => chooseAnnouncementPageCount(1)}>1 Seite</button>
+                  <button type="button" className={renderedAnnouncementPageCount === 2 ? "active" : ""} aria-pressed={renderedAnnouncementPageCount === 2} onClick={() => chooseAnnouncementPageCount(2)}>2 Seiten</button>
                 </div>
-              )}
+              </div>
             </div>
           )}
 
@@ -3622,7 +3780,7 @@ export default function Home() {
                   firstPageLabel="Titelseite"
                 />
               )}
-              <h3>{isEditingAnnouncementSecondPage ? "Seite 2" : "Titelseite"}</h3>
+              <h3>{isAnnouncementFlyer ? "Flyer" : isEditingAnnouncementSecondPage ? "Seite 2" : "Titelseite"}</h3>
               <div hidden={isEditingAnnouncementSecondPage}>
                 {isPhotoAnnouncement && (
                   <div className="field-block no-top-margin">
@@ -3643,22 +3801,71 @@ export default function Home() {
                   <span className="field-label">Titel</span>
                   <textarea className="textarea-title" value={announcementForm.title} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_PLACEHOLDERS.title} onChange={(event) => updateAnnouncementForm("title", event.target.value)} />
                 </label>
-                <label className="field-block">
-                  <span className="field-label">Untere Zeile bold</span>
-                  <input value={announcementForm.subtitleBold} maxLength={80} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleBold} onChange={(event) => updateAnnouncementForm("subtitleBold", event.target.value)} />
-                </label>
-                <label className="field-block">
-                  <span className="field-label">Untere Zeile light</span>
-                  <textarea value={announcementForm.subtitleLight} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleLight} onChange={(event) => updateAnnouncementForm("subtitleLight", event.target.value)} />
-                </label>
-                {isPhotoAnnouncement && announcementCoverOverflow ? (
-                  <p className="input-warning" role="status">Der Text passt nicht vollständig auf die Titelseite. Kürze ihn vor dem Export.</p>
+                {isAnnouncementFlyer ? (
+                  <>
+                    <div className="field-block field-switch-row">
+                      <span className="field-label">Textlayout</span>
+                      <div className="selector-options compact" role="group" aria-label="Textlayout des Flyers">
+                        {([1, 2] as const).map((columns) => (
+                          <button key={columns} type="button" className={announcementForm.flyer.columns === columns ? "active" : ""} aria-pressed={announcementForm.flyer.columns === columns} onClick={() => chooseAnnouncementFlyerColumns(columns)}>
+                            {columns === 1 ? "Einspaltig" : "Zweispaltig"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <Suspense fallback={<p className="helper-text" role="status">Texteditor wird geladen …</p>}>
+                      {announcementForm.flyer.columns === 1 ? (
+                        <AnnouncementTextEditor
+                          key="single"
+                          value={flyerText}
+                          onChange={(value) => updateAnnouncementFlyerText("singleText", value)}
+                          label="Flyertext"
+                          placeholder="Text für den Flyer"
+                        />
+                      ) : (
+                        <div className="announcement-flyer-columns">
+                          <AnnouncementTextEditor
+                            value={announcementForm.flyer.left}
+                            onChange={(value) => updateAnnouncementFlyerText("left", value)}
+                            label="Linke Spalte"
+                            placeholder="Text eingeben"
+                          />
+                          <AnnouncementTextEditor
+                            value={announcementForm.flyer.right}
+                            onChange={(value) => updateAnnouncementFlyerText("right", value)}
+                            label="Rechte Spalte"
+                            placeholder="Text eingeben"
+                          />
+                        </div>
+                      )}
+                    </Suspense>
+                    {announcementCoverOverflow && (
+                      <div className="announcement-flyer-overflow">
+                        <p className="input-warning" role="status">Der Text passt nicht vollständig auf den Flyer. Kürze ihn oder wechsle zum Karussell.</p>
+                        <button className="primary-button" type="button" onClick={() => chooseAnnouncementPageCount(2)}>Zum Karussell wechseln</button>
+                      </div>
+                    )}
+                  </>
                 ) : (
-                  <p className="helper-text">
-                    {isPhotoAnnouncement
-                      ? "Die Textfläche passt sich an den Titel und die ausgefüllten Unterzeilen an."
-                      : "Titel und leichte Unterzeile umbrechen automatisch; manuelle Zeilenumbrüche werden übernommen. Das SVB-Logo wird aus den vorhandenen Vereinsdateien eingesetzt."}
-                  </p>
+                  <>
+                    <label className="field-block">
+                      <span className="field-label">Untere Zeile bold</span>
+                      <input value={announcementForm.subtitleBold} maxLength={80} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleBold} onChange={(event) => updateAnnouncementForm("subtitleBold", event.target.value)} />
+                    </label>
+                    <label className="field-block">
+                      <span className="field-label">Untere Zeile light</span>
+                      <textarea value={announcementForm.subtitleLight} maxLength={180} rows={3} placeholder={ANNOUNCEMENT_FIELD_PLACEHOLDERS.subtitleLight} onChange={(event) => updateAnnouncementForm("subtitleLight", event.target.value)} />
+                    </label>
+                    {isPhotoAnnouncement && announcementCoverOverflow ? (
+                      <p className="input-warning" role="status">Der Text passt nicht vollständig auf die Titelseite. Kürze ihn vor dem Export.</p>
+                    ) : (
+                      <p className="helper-text">
+                        {isPhotoAnnouncement
+                          ? "Die Textfläche passt sich an den Titel und die ausgefüllten Unterzeilen an."
+                          : "Titel und leichte Unterzeile umbrechen automatisch; manuelle Zeilenumbrüche werden übernommen. Das SVB-Logo wird aus den vorhandenen Vereinsdateien eingesetzt."}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
               {isTwoPageAnnouncement && (
@@ -3690,7 +3897,7 @@ export default function Home() {
         <ImageEditorDialog
           initialImage={announcementImageEditor.image}
           formatKey="post"
-          format={{ width: FORMATS.post.width, height: announcementImageEditor.height, label: "Titelbild", short: "Seite 1" }}
+          format={{ width: FORMATS.post.width, height: announcementImageEditor.height, label: "Titelbild", short: isAnnouncementFlyer ? "Flyer" : "Seite 1" }}
           onApply={(image) => {
             announcementImageRequestRef.current += 1;
             updateAnnouncementForm("image", image);

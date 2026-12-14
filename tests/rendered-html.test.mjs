@@ -204,7 +204,8 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /function drawAnnouncementSecondSlide\(/);
   assert.match(page, /function wrapCanvasText\(/);
   assert.match(page, /for \(let size = 30; size >= 20; size -= 1\)/);
-  assert.match(page, /master\.width = format\.width \* pageCount \* scale/);
+  assert.match(page, /canvas\.width = format\.width \* scale/);
+  assert.match(page, /context\.translate\(-\(renderedPage - 1\) \* format\.width, 0\)/);
   assert.match(page, /formatKey === "post"[\s\S]*?requestedPageCount[\s\S]*?: 1/s);
   assert.match(page, /context\.moveTo\(totalWidth, height \* 0\.73\)/);
   assert.match(page, /pageCount === 2[\s\S]*?drawAnnouncementSecondSlide/s);
@@ -342,7 +343,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /function isFirefoxOnAndroid\(\)/);
   assert.match(page, /application\/x-binary/);
   assert.match(page, /downloadFile\(file\);\s*setDownloadStatus\(`Download für „\$\{file\.name\}“ gestartet\.`\)/);
-  assert.match(page, /<DownloadButton label="PNG" onClick=\{\(\) => downloadPng\(\)\} \/>/);
+  assert.match(page, /<DownloadButton\s+label="PNG"\s+disabled=\{isAnnouncementFlyer && \(!fontReady \|\| announcementCoverOverflow\)\}\s+onClick=\{\(\) => downloadPng\(\)\}\s*\/>/);
   assert.match(page, /<DownloadButton label="PNG 1" onClick=\{\(\) => downloadPng\(1\)\} \/>/);
   assert.match(page, /<DownloadButton label="PNG 2" onClick=\{\(\) => downloadPng\(2\)\} \/>/);
   assert.match(styles, /\.preview-downloads\s*\{[^}]*display:\s*flex/s);
@@ -372,8 +373,9 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(styles, /@media \(max-width: 820px\)[\s\S]*?\.selector-card \.selector-options\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\)/s);
   assert.match(styles, /@media \(max-width: 820px\)[\s\S]*?\.selector-card \.selector-options:has\(> button:only-child\)\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\)/s);
   assert.match(styles, /\.primary-button\s*\{[^}]*border:\s*2px solid var\(--orange\)[^}]*background:\s*transparent[^}]*color:\s*var\(--orange\)/s);
-  assert.match(styles, /\.primary-button:hover,[\s\S]*?\.primary-button:active\s*\{[^}]*background:\s*var\(--orange\)[^}]*color:\s*white/s);
-  assert.match(styles, /\.selector-options button\s*\{[^}]*align-items:\s*center[^}]*padding:\s*4px[^}]*border-radius:\s*4px/s);
+  assert.match(styles, /\.primary-button:enabled:hover,[\s\S]*?\.primary-button:enabled:active\s*\{[^}]*background:\s*var\(--orange\)[^}]*color:\s*white/s);
+  assert.match(styles, /\.selector-options button\s*\{[^}]*align-items:\s*center[^}]*padding:\s*4px/s);
+  assert.match(styles, /\.selector-options\s*\{[^}]*border-radius:\s*var\(--radius-md\)/s);
   assert.doesNotMatch(styles, /\.selector-options button\s*\{[^}]*min-height:/s);
   assert.match(styles, /\.selector-card-football\s*\{/);
   assert.match(styles, /\.selector-card-general\s*\{/);
@@ -395,7 +397,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(styles, /\.canvas-story canvas\s*\{[^}]*width:\s*auto[^}]*height:\s*auto/s);
   assert.doesNotMatch(page, /className="preview-actions"/);
   assert.doesNotMatch(styles, /\.preview-actions\s*\{/);
-  assert.match(page, /className="section-kicker preview-kicker"[\s\S]*?<span>Live-Vorschau<\/span>[\s\S]*?\{" \| "\}[\s\S]*?className="preview-export-size"[\s\S]*?Export \{selectedFormat\.width/);
+  assert.match(page, /className="section-kicker preview-kicker"[\s\S]*?<span>Live-Vorschau<\/span>[\s\S]*?\{" \| "\}[\s\S]*?className="preview-export-size"[\s\S]*?Export \$\{selectedFormat\.width \* selectedFormat\.exportScale\}/);
   assert.match(page, /className="primary-button preview-download-button"/);
   assert.ok(
     page.indexOf('className="preview-downloads"') <

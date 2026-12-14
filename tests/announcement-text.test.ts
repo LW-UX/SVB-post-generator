@@ -3,6 +3,8 @@ import { equal, deepEqual, ok } from "node:assert/strict";
 import {
   announcementTextDocument,
   getPlainAnnouncementText,
+  hasAnnouncementText,
+  joinAnnouncementText,
   layoutAnnouncementText,
 } from "../src/announcement-text.ts";
 import type { AnnouncementText } from "../src/announcement-text.ts";
@@ -14,6 +16,26 @@ const measure = (text: string, weight: 300 | 700, size: number) =>
 test("existing plain text and manually inserted line breaks are still plain text", () => {
   const value = "Erste Zeile\r\n\r\nZweite Zeile\nDritte Zeile";
   equal(getPlainAnnouncementText(announcementTextDocument(value)), value.replaceAll("\r\n", "\n"));
+});
+
+test("joining Flyer columns keeps their order and formatting and skips empty columns", () => {
+  const left: AnnouncementText = {
+    type: "doc",
+    content: [{ type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Zeit" }] }],
+  };
+  const right: AnnouncementText = {
+    type: "doc",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Anmeldung", marks: [{ type: "bold" }] }] }],
+  };
+  const empty = announcementTextDocument(" \n\t");
+  equal(hasAnnouncementText(empty), false);
+  equal(joinAnnouncementText(left, empty), left);
+  equal(joinAnnouncementText(empty, right), right);
+  equal(joinAnnouncementText(empty, ""), "");
+  deepEqual(joinAnnouncementText(left, right), {
+    type: "doc",
+    content: [...left.content!, ...right.content!],
+  });
 });
 
 test("body headings use the large bold type, while only selected body text becomes bold", () => {

@@ -41,9 +41,16 @@ function currentFormat(editor: Editor): Format {
 type Props = {
   value: AnnouncementText;
   onChange: (value: AnnouncementText) => void;
+  label?: string;
+  placeholder?: string;
 };
 
-export default function AnnouncementTextEditor({ value, onChange }: Props) {
+export default function AnnouncementTextEditor({
+  value,
+  onChange,
+  label = "Fließtext",
+  placeholder = "Text für Seite 2",
+}: Props) {
   const labelId = useId();
   const lastValue = useRef(value);
   const editor = useEditor({
@@ -123,7 +130,7 @@ export default function AnnouncementTextEditor({ value, onChange }: Props) {
 
   return (
     <div className="field-block">
-      <span className="field-label" id={labelId}>Fließtext</span>
+      <span className="field-label" id={labelId}>{label}</span>
       <div className="announcement-text-editor">
         <div className="announcement-text-actions" role="group" aria-label="Textformatierung">
           <div
@@ -166,7 +173,7 @@ export default function AnnouncementTextEditor({ value, onChange }: Props) {
           </button>
         </div>
         <div className="announcement-text-surface">
-          {active?.empty && <span className="announcement-text-placeholder" aria-hidden="true">Text für Seite 2</span>}
+          {active?.empty && <span className="announcement-text-placeholder" aria-hidden="true">{placeholder}</span>}
           <EditorContent editor={editor} />
         </div>
       </div>

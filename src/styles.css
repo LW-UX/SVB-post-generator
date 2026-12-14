@@ -391,11 +391,16 @@ label:has(input:focus-visible) .upload-box,
   text-transform: uppercase;
 }
 
-.primary-button:hover,
-.primary-button:active {
+.primary-button:enabled:hover,
+.primary-button:enabled:active {
   border-color: var(--orange);
   background: var(--orange);
   color: white;
+}
+
+.primary-button:disabled {
+  cursor: default;
+  opacity: 0.45;
 }
 
 .preview-download-button {
@@ -456,6 +461,21 @@ label:has(input:focus-visible) .upload-box,
   margin-bottom: 12px;
 }
 
+.announcement-flyer-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.announcement-flyer-columns .announcement-text-actions button {
+  min-width: 28px;
+  padding-inline: 5px;
+}
+
+.announcement-flyer-overflow .primary-button {
+  margin-top: 8px;
+}
+
 .form-section h3 {
   margin: 0 0 8px;
   color: var(--navy);
@@ -487,6 +507,10 @@ label:has(input:focus-visible) .upload-box,
 .field-block,
 .range-grid {
   margin-top: 8px;
+}
+
+.field-block.field-switch-row {
+  flex-direction: row;
 }
 
 .field-block.no-top-margin {
@@ -1251,6 +1275,11 @@ textarea:focus {
 }
 
 @media (max-width: 820px) {
+  .announcement-flyer-columns {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
   .app-shell {
     width: 100%;
     padding-top: 20px;
