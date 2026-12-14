@@ -10,7 +10,7 @@ Browserbasierter Generator für markenkonforme Fußballgrafiken und allgemeine A
 - A4-Mitgliedsurkunden als PDF mit Name, Vereinsjahren, Singular/Plural und automatischer Formulierung „langjährige Treue“ ab vier Jahren
 - ein- oder zweiseitige 4:5-Ankündigungen mit nahtlosem Hintergrund, Seitenvorschau und separatem PNG-Download pro Seite
 - frei editierbare Titel-, Unterzeilen-, Headline-, Fließtext- und Disclaimer-Felder
-- automatischer Textumbruch und dynamische Verkleinerung langer Fließtexte von 30 px bis 20 px
+- automatischer Textumbruch und Normaltext mit 32 px im Flyer sowie 24–32 px auf Karussell-Seite 2
 - Instagram Post, 4:5 (1080 × 1350; Export 2160 × 2700)
 - Instagram Story, 9:16 (1080 × 1920; Export 2160 × 3840)
 - Querformat, 3:2 (1500 × 1000; Export 1500 × 1000)
@@ -23,14 +23,14 @@ Browserbasierter Generator für markenkonforme Fußballgrafiken und allgemeine A
 - automatisch aus `src/assets/opponents/` erzeugte, durchsuchbare Gegnerlogo-Auswahl
 - zentraler, saisonübergreifender Vereinsdatenkatalog mit Logo-Zuordnung, Standardspielstätte und Adresse für 24 Vereine
 - fest hinterlegte Spielpläne der 1. und 2. Mannschaft für die Saison 2026/27 mit automatischer Übernahme von Spieltag, Datum, Uhrzeit, Spielstätte und Adresse
-- sitzungsweise gemerkte Korrekturen an den vorausgefüllten Spieldaten; Zurücksetzen oder Neuladen stellt die hinterlegten Werte wieder her
+- Korrekturen an den vorausgefüllten Spieldaten bleiben im selben Tab erhalten; „Zurücksetzen“ stellt die hinterlegten Werte wieder her
 - alternativer lokaler Upload für eigene Gegnerlogos
 - Gegnerlogos in SVB-Blau und Weiß mit eigener Weißvariante für jedes Katalogwappen
 - lokaler Hintergrundbild-Editor für Ergebnismeldungen mit formatabhängigem Verschieben und Zoomen per Maus, Touch oder Tastatur
 - kalibrierte Presets „Retro“ und „Vignette“ mit separat gemerkter Filterstärke; die Standardeinstellung beträgt 85 %
 - identische Bildverarbeitung in Live-Vorschau und PNG-Export, einschließlich lokaler Verkleinerung sehr großer Uploads
 - PNG-Download der Hochformate in 2× und der Querformate in 1× Auflösung
-- reine lokale JSON-Datendatei statt einer Online-Datenbank; keine Netzwerkübertragung und keine dauerhafte Speicherung von Eingaben oder Uploads
+- lokale Entwürfe mit Eingaben und übernommenen Bildern, die beim Neuladen im selben Browser-Tab erhalten bleiben
 
 ## Lokale Entwicklung
 
@@ -86,6 +86,13 @@ Der Generator lässt sich auch domainübergreifend in eine andere Website einbet
 ```html
 <iframe src="https://lw-ux.github.io/SVB-post-generator/"></iframe>
 ```
+
+Eingaben, ausgewählte Optionen und übernommene Bilder werden im
+Sitzungsspeicher (`sessionStorage`) des Tabs gespeichert. Das funktioniert auch
+beim Neuladen der einbettenden Vereinsseite, sofern der Browser dem iFrame den
+Zugriff auf den Sitzungsspeicher erlaubt. Ein neu geöffneter Tab beginnt mit den
+Standardwerten. Große Bilder werden bei Bedarf für die Wiederherstellung
+komprimiert. Der Entwurf bleibt lokal im Browser.
 
 Die PNG- und PDF-Buttons lösen jeweils einen Browser-Download aus. Bei
 zweiseitigen Ankündigungen gibt es dafür die Buttons **PNG 1** und **PNG 2**.

@@ -1,5 +1,5 @@
 import type { ChangeEvent, KeyboardEvent } from "react";
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import ImageEditorDialog from "./ImageEditorDialog";
 import {
   ANNOUNCEMENT_TEXT_TOP_PADDING_RATIO,
@@ -39,6 +39,13 @@ import type {
   FixtureHomeAway,
   FixtureOverrides,
 } from "./fixtures";
+import {
+  encodeDraftImage,
+  readDraftPhoto,
+  readSessionDraft,
+  writeDraftPhoto,
+  writeSessionDraft,
+} from "./session-draft";
 
 const AnnouncementTextEditor = lazy(() => import("./AnnouncementTextEditor"));
 
@@ -208,6 +215,23 @@ type AnnouncementFormState = {
   disclaimer: string;
 };
 
+type SessionForm = {
+  department: Department;
+  postType: PostType;
+  teamDesign: TeamDesign;
+  matchdayDesign: MatchdayDesign;
+  photoMatchdayState: PhotoMatchdayState;
+  formatKey: FormatKey;
+  form: FormState;
+  announcementForm: Omit<AnnouncementFormState, "image">;
+  certificateForm: CertificateFormState;
+  announcementPageCount: AnnouncementPageCount;
+  announcementPage: AnnouncementPage;
+  selectedOpponentId: string | null;
+  activeFixtureId: string | null;
+  fixtureOverrides: FixtureOverrides;
+};
+
 const FORMATS: Record<
   FormatKey,
   { label: string; short: string; width: number; height: number; exportScale: 1 | 2 }
@@ -297,6 +321,9 @@ const INITIAL_ANNOUNCEMENT_FORM: AnnouncementFormState = {
   body: "",
   disclaimer: "",
 };
+
+const ANNOUNCEMENT_BODY_SIZE = 32;
+const ANNOUNCEMENT_MIN_CAROUSEL_BODY_SIZE = 24;
 
 const ANNOUNCEMENT_PLACEHOLDERS = {
   title: "Überschrift",
@@ -815,7 +842,7 @@ function shouldRemoveLightLogoAreas(pixels: Uint8ClampedArray) {
     && coloredOrDarkPixelCount / visiblePixelCount >= 0.15;
 }
 
-async function normalizeOpponentLogo(image: HTMLImageElement) {
+function normalizeOpponentLogo(image: HTMLImageElement) {
   const sourceWidth = image.naturalWidth || image.width;
   const sourceHeight = image.naturalHeight || image.height;
   if (sourceWidth <= 0 || sourceHeight <= 0) {
@@ -918,7 +945,43 @@ async function normalizeOpponentLogo(image: HTMLImageElement) {
     output.width,
     output.height,
   );
-  return canvasToImage(output);
+  return output;
+}
+
+async function loadCatalogOpponentLogo(entry: OpponentCatalogEntry): Promise<OpponentLogo> {
+  const [source, negative] = await Promise.all([
+    loadImageSource(entry.src),
+    entry.negativeSrc ? loadImageSource(entry.negativeSrc).catch(() => undefined) : undefined,
+  ]);
+  // Prepared pairs already share the same canvas. Cropping each one could change its position.
+  const positive = negative ? source : await canvasToImage(normalizeOpponentLogo(source));
+  return { positive, negative };
+}
+
+export async function restoreGeneratorSession() {
+  let draft: SessionForm | null;
+  try {
+    draft = readSessionDraft<SessionForm>("form");
+  } catch {
+    return { draft: null, announcementImage: null, backgroundImage: null, opponentLogo: null, storageFailed: true };
+  }
+
+  const opponentEntry = OPPONENT_CATALOG.find((entry) => entry.id === draft?.selectedOpponentId);
+  const [announcementImage, backgroundImage, opponentLogo] = await Promise.allSettled([
+    readDraftPhoto("announcement", loadImageSource),
+    readDraftPhoto("background", loadImageSource),
+    opponentEntry ? loadCatalogOpponentLogo(opponentEntry) : (async () => {
+      const upload = readSessionDraft<string>("opponent");
+      return upload ? { positive: await loadImageSource(upload) } : null;
+    })(),
+  ]);
+  return {
+    draft,
+    announcementImage: announcementImage.status === "fulfilled" ? announcementImage.value : null,
+    backgroundImage: backgroundImage.status === "fulfilled" ? backgroundImage.value : null,
+    opponentLogo: opponentLogo.status === "fulfilled" ? opponentLogo.value : null,
+    storageFailed: [announcementImage, backgroundImage, opponentLogo].some((image) => image.status === "rejected"),
+  };
 }
 
 function setMatchdayFont(
@@ -1583,6 +1646,17 @@ function getRichAnnouncementTextLayout(
   );
   return {
     height: layout.height,
+    getInkHeight: () => {
+      const lastLine = layout.lines.at(-1);
+      if (!lastLine) return 0;
+      setAnnouncementFont(context, 300, bodySize);
+      const markerBottom = lastLine.marker ? context.measureText(lastLine.marker).actualBoundingBoxDescent : 0;
+      const lineBottom = lastLine.runs.reduce((bottom, run) => {
+        setAnnouncementFont(context, run.weight, lastLine.size);
+        return Math.max(bottom, context.measureText(run.text).actualBoundingBoxDescent);
+      }, markerBottom);
+      return layout.height - lastLine.height + lastLine.topPadding + lineBottom;
+    },
     draw: (x: number, y: number, centered = false) => {
       for (const line of layout.lines) {
         const textY = y + line.topPadding;
@@ -1621,31 +1695,34 @@ function getAnnouncementFlyerLayout(
 ) {
   const { width, height } = FORMATS.post;
   const paddingTop = 42;
-  const paddingBottom = 46;
+  const textInset = width * 0.08;
   const titleWidth = width * 0.9;
   const title = (form.title.trim() || ANNOUNCEMENT_PLACEHOLDERS.title).toLocaleUpperCase("de");
+  context.textBaseline = "top";
   const titleSize = fitAnnouncementFontToLongestWord(context, title, titleWidth, 76, 59, 700);
   const titleLines = wrapCanvasText(context, title, titleWidth);
   const titleLineHeight = titleSize * 1.16;
   const titleHeight = lineBlockHeight(titleLines, titleLineHeight);
+  const titleBottom = titleHeight - titleLineHeight
+    + context.measureText(titleLines.at(-1) ?? "").actualBoundingBoxDescent;
 
   const { flyer } = form;
   const centered = flyer.columns === 1;
   const values = centered ? [getAnnouncementFlyerText(flyer)] : [flyer.left, flyer.right];
-  const margin = width * 0.08;
   const columnGap = width * 0.06;
-  const contentWidth = width - 2 * margin;
+  const contentWidth = width - 2 * textInset;
   const columnWidth = centered ? contentWidth : (contentWidth - columnGap) / 2;
   const headingSize = centered ? 58 : 50;
   const columns = values.map((value, index) => ({
-    x: centered ? width / 2 : margin + index * (columnWidth + columnGap),
+    x: centered ? width / 2 : textInset + index * (columnWidth + columnGap),
     layout: hasAnnouncementText(value)
-      ? getRichAnnouncementTextLayout(context, value, columnWidth, 44, headingSize)
+      ? getRichAnnouncementTextLayout(context, value, columnWidth, ANNOUNCEMENT_BODY_SIZE, headingSize)
       : null,
   }));
-  const bodyHeight = Math.max(...columns.map(({ layout }) => layout?.height ?? 0));
-  const bodyTop = paddingTop + titleHeight + (bodyHeight ? 30 : 0);
-  const panelHeight = bodyTop + bodyHeight + paddingBottom;
+  const bodyHeight = Math.max(...columns.map(({ layout }) => layout?.getInkHeight() ?? 0));
+  const bodyTop = paddingTop + titleHeight + 30;
+  const textBottom = bodyHeight ? bodyTop + bodyHeight : paddingTop + titleBottom;
+  const panelHeight = textBottom + textInset;
   const minImageHeight = height * 2 / 5;
   const imageHeight = Math.max(minImageHeight, Math.floor(height - panelHeight));
   return {
@@ -1654,7 +1731,7 @@ function getAnnouncementFlyerLayout(
     draw: () => {
       context.save();
       context.beginPath();
-      context.rect(0, imageHeight, width, height - imageHeight - paddingBottom);
+      context.rect(0, imageHeight, width, height - imageHeight - textInset);
       context.clip();
       context.fillStyle = "#ffffff";
       context.textBaseline = "top";
@@ -1688,7 +1765,7 @@ function drawAnnouncementFlyer(
   const cornerHeight = cornerWidth * Math.tan((MATCHDAY_ANGLE_DEGREES * Math.PI) / 180);
   drawAnnouncementCorner(context, cornerWidth);
   if (colorLogo) {
-    drawImageContained(context, colorLogo, cornerWidth / 3, cornerHeight / 3, cornerWidth * 0.31, cornerHeight * 0.36);
+    drawImageContained(context, colorLogo, cornerWidth / 3, cornerHeight / 3, cornerWidth * 0.36, cornerHeight * 0.42);
   }
   layout.draw();
   return layout.overflow;
@@ -1719,15 +1796,15 @@ function getAnnouncementBodyLayout(
     }
 
     return getRichAnnouncementTextLayout(
-      context, value, maxWidth, size, Math.round(headlineSize * size / 30),
+      context, value, maxWidth, size, Math.round(headlineSize * size / ANNOUNCEMENT_BODY_SIZE),
     );
   }
 
-  for (let size = 30; size >= 20; size -= 1) {
+  for (let size = ANNOUNCEMENT_BODY_SIZE; size > ANNOUNCEMENT_MIN_CAROUSEL_BODY_SIZE; size -= 1) {
     const layout = layoutAtSize(size);
-    if (layout.height <= maxHeight || size === 20) return layout;
+    if (layout.height <= maxHeight) return layout;
   }
-  return layoutAtSize(20);
+  return layoutAtSize(ANNOUNCEMENT_MIN_CAROUSEL_BODY_SIZE);
 }
 
 function drawAnnouncementSecondSlide(
@@ -2650,33 +2727,36 @@ function AnnouncementPageControl({
   );
 }
 
-export default function Home() {
+export default function Home({ session }: { session: Awaited<ReturnType<typeof restoreGeneratorSession>> }) {
+  const { draft } = session;
   const appShellRef = useRef<HTMLElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const opponentLoadRequestRef = useRef(0);
   const announcementImageRequestRef = useRef(0);
-  const fixtureOverridesRef = useRef<FixtureOverrides>({});
-  const activeFixtureIdRef = useRef<string | null>(null);
-  const [department, setDepartment] = useState<Department>("football");
-  const [postType, setPostType] = useState<PostType>("matchday");
-  const [teamDesign, setTeamDesign] = useState<TeamDesign>("first");
-  const [matchdayDesign, setMatchdayDesign] = useState<MatchdayDesign>("classic");
+  const backgroundImageRequestRef = useRef(0);
+  const activeFixtureIdRef = useRef<string | null>(draft?.activeFixtureId ?? null);
+  const [department, setDepartment] = useState<Department>(draft?.department ?? "football");
+  const [postType, setPostType] = useState<PostType>(draft?.postType ?? "matchday");
+  const [teamDesign, setTeamDesign] = useState<TeamDesign>(draft?.teamDesign ?? "first");
+  const [matchdayDesign, setMatchdayDesign] = useState<MatchdayDesign>(draft?.matchdayDesign ?? "classic");
   const [photoMatchdayState, setPhotoMatchdayState] = useState<PhotoMatchdayState>(
-    INITIAL_PHOTO_MATCHDAY_STATE,
+    draft?.photoMatchdayState ?? INITIAL_PHOTO_MATCHDAY_STATE,
   );
-  const [formatKey, setFormatKey] = useState<FormatKey>("post");
-  const [form, setForm] = useState<FormState>(INITIAL_FORM);
-  const [announcementForm, setAnnouncementForm] = useState<AnnouncementFormState>(
-    INITIAL_ANNOUNCEMENT_FORM,
-  );
+  const [formatKey, setFormatKey] = useState<FormatKey>(draft?.formatKey ?? "post");
+  const [form, setForm] = useState<FormState>(draft?.form ?? INITIAL_FORM);
+  const [announcementForm, setAnnouncementForm] = useState<AnnouncementFormState>(() => ({
+    ...INITIAL_ANNOUNCEMENT_FORM,
+    ...draft?.announcementForm,
+    image: session.announcementImage,
+  }));
   const [certificateForm, setCertificateForm] = useState<CertificateFormState>(
-    INITIAL_CERTIFICATE_FORM,
+    draft?.certificateForm ?? INITIAL_CERTIFICATE_FORM,
   );
   const [certificateTemplateImage, setCertificateTemplateImage] =
     useState<HTMLImageElement | null>(null);
   const [announcementPageCount, setAnnouncementPageCount] =
-    useState<AnnouncementPageCount>(2);
-  const [announcementPage, setAnnouncementPage] = useState<AnnouncementPage>(1);
+    useState<AnnouncementPageCount>(draft?.announcementPageCount ?? 2);
+  const [announcementPage, setAnnouncementPage] = useState<AnnouncementPage>(draft?.announcementPage ?? 1);
   const isPhotoAnnouncement = department === "general" && announcementForm.design === "photo";
   const renderedAnnouncementPageCount = isPhotoAnnouncement ? announcementForm.photoPageCount : announcementPageCount;
   const isAnnouncementFlyer = isPhotoAnnouncement && renderedAnnouncementPageCount === 1;
@@ -2692,16 +2772,43 @@ export default function Home() {
   const [assets, setAssets] = useState<Assets>({
     clubLogo: null,
     colorClubLogo: null,
-    opponentLogo: null,
+    opponentLogo: session.opponentLogo,
     matchdayWordmark: null,
-    backgroundImage: null,
+    backgroundImage: session.backgroundImage,
   });
   const [backgroundEditorImage, setBackgroundEditorImage] =
     useState<EditableBackgroundImage | null>(null);
-  const [selectedOpponentId, setSelectedOpponentId] = useState<string | null>(null);
-  const [, setFixtureOverrides] = useState<FixtureOverrides>({});
+  const [selectedOpponentId, setSelectedOpponentId] = useState<string | null>(draft?.selectedOpponentId ?? null);
+  const [fixtureOverrides, setFixtureOverrides] = useState<FixtureOverrides>(draft?.fixtureOverrides ?? {});
   const [downloadStatus, setDownloadStatus] = useState("");
   const [fontReady, setFontReady] = useState(false);
+  const [draftStorageFailed, setDraftStorageFailed] = useState(session.storageFailed);
+
+  useLayoutEffect(() => {
+    const announcementFields = { ...announcementForm, image: undefined };
+    try {
+      writeSessionDraft("form", {
+        department,
+        postType,
+        teamDesign,
+        matchdayDesign,
+        photoMatchdayState,
+        formatKey,
+        form,
+        announcementForm: announcementFields,
+        certificateForm,
+        announcementPageCount,
+        announcementPage,
+        selectedOpponentId,
+        activeFixtureId: activeFixtureIdRef.current,
+        fixtureOverrides,
+      } satisfies SessionForm);
+    } catch {
+      queueMicrotask(() => setDraftStorageFailed(true));
+    }
+  }, [department, postType, teamDesign, matchdayDesign, photoMatchdayState, formatKey, form,
+    announcementForm, certificateForm, announcementPageCount, announcementPage, selectedOpponentId,
+    fixtureOverrides]);
 
   useEffect(() => {
     if (!downloadStatus) return;
@@ -2717,7 +2824,7 @@ export default function Home() {
     let isActive = true;
     Promise.all([
       document.fonts.load('300 40px "Inter"'),
-      document.fonts.load('300 30px "Inter"'),
+      document.fonts.load(`300 ${ANNOUNCEMENT_BODY_SIZE}px "Inter"`),
       document.fonts.load('700 76px "Inter"'),
       document.fonts.load('700 100px "Inter"'),
       document.fonts.load('300 78px "Gambetta Variable"'),
@@ -2906,15 +3013,21 @@ export default function Home() {
     setForm((current) => ({ ...current, [key]: value }));
     const activeFixtureId = activeFixtureIdRef.current;
     if (activeFixtureId && isFixtureEditableKey(key)) {
-      const nextOverrides: FixtureOverrides = {
-        ...fixtureOverridesRef.current,
+      setFixtureOverrides((current) => ({
+        ...current,
         [activeFixtureId]: {
-          ...fixtureOverridesRef.current[activeFixtureId],
+          ...current[activeFixtureId],
           [key]: value,
         },
-      };
-      fixtureOverridesRef.current = nextOverrides;
-      setFixtureOverrides(nextOverrides);
+      }));
+    }
+  }
+
+  function saveDraftUpload(save: () => void) {
+    try {
+      save();
+    } catch {
+      setDraftStorageFailed(true);
     }
   }
 
@@ -2923,6 +3036,11 @@ export default function Home() {
     value: AnnouncementFormState[Key],
   ) {
     setAnnouncementForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function setAnnouncementImage(image: EditableBackgroundImage | null) {
+    saveDraftUpload(() => writeDraftPhoto("announcement", image));
+    updateAnnouncementForm("image", image);
   }
 
   function updateCertificateForm<Key extends keyof CertificateFormState>(
@@ -3023,7 +3141,7 @@ export default function Home() {
       competition: TEAM_DESIGNS[design].competition,
       competitionRegion: TEAM_DESIGNS[design].competitionRegion,
       ...(fixturePreset
-        ? getFixtureEditableValues(fixturePreset, fixtureOverridesRef.current[fixturePreset.id])
+        ? getFixtureEditableValues(fixturePreset, fixtureOverrides[fixturePreset.id])
         : {}),
     }));
   }
@@ -3037,7 +3155,7 @@ export default function Home() {
       ...current,
       homeAway,
       ...(fixturePreset
-        ? getFixtureEditableValues(fixturePreset, fixtureOverridesRef.current[fixturePreset.id])
+        ? getFixtureEditableValues(fixturePreset, fixtureOverrides[fixturePreset.id])
         : {}),
     }));
   }
@@ -3051,10 +3169,11 @@ export default function Home() {
     setDownloadStatus("Titelbild wird vorbereitet …");
     try {
       const image = await loadEditableBackground(file);
+      await encodeDraftImage(image.source).catch(() => undefined);
       if (requestId !== announcementImageRequestRef.current) return;
       const context = document.createElement("canvas").getContext("2d");
       if (!context) {
-        updateAnnouncementForm("image", image);
+        setAnnouncementImage(image);
         setDownloadStatus("Titelbild wurde übernommen.");
         return;
       }
@@ -3084,9 +3203,12 @@ export default function Home() {
     event.target.value = "";
     if (!file) return;
 
+    const requestId = ++backgroundImageRequestRef.current;
     setDownloadStatus("Hintergrundbild wird vorbereitet …");
     void loadEditableBackground(file)
-      .then((image) => {
+      .then(async (image) => {
+        await encodeDraftImage(image.source).catch(() => undefined);
+        if (requestId !== backgroundImageRequestRef.current) return;
         setBackgroundEditorImage(
           postType === "matchday" && matchdayDesign === "photo"
             ? { ...image, preset: "vignette" }
@@ -3095,6 +3217,7 @@ export default function Home() {
         setDownloadStatus("");
       })
       .catch(() => {
+        if (requestId !== backgroundImageRequestRef.current) return;
         setDownloadStatus("Dieses Bildformat konnte nicht gelesen werden.");
       });
   }
@@ -3105,6 +3228,8 @@ export default function Home() {
   }
 
   function applyBackgroundImage(image: EditableBackgroundImage) {
+    backgroundImageRequestRef.current += 1;
+    saveDraftUpload(() => writeDraftPhoto("background", image));
     setAssets((current) => ({
       ...current,
       backgroundImage: cloneEditableBackground(image),
@@ -3114,6 +3239,8 @@ export default function Home() {
   }
 
   function removeBackgroundImage() {
+    backgroundImageRequestRef.current += 1;
+    saveDraftUpload(() => writeDraftPhoto("background", null));
     setAssets((current) => ({ ...current, backgroundImage: null }));
     setBackgroundEditorImage(null);
     setDownloadStatus("Hintergrundbild wurde entfernt.");
@@ -3121,6 +3248,7 @@ export default function Home() {
 
   async function chooseOpponent(entry: OpponentCatalogEntry) {
     const requestId = ++opponentLoadRequestRef.current;
+    saveDraftUpload(() => writeSessionDraft("opponent", null));
     const fixturePreset = entry.clubId
       ? findFixture(teamDesign, entry.clubId, form.homeAway)
       : undefined;
@@ -3130,21 +3258,16 @@ export default function Home() {
       ...current,
       opponentName: entry.name,
       ...(fixturePreset
-        ? getFixtureEditableValues(fixturePreset, fixtureOverridesRef.current[fixturePreset.id])
+        ? getFixtureEditableValues(fixturePreset, fixtureOverrides[fixturePreset.id])
         : {}),
     }));
     setAssets((current) => ({ ...current, opponentLogo: null }));
     setDownloadStatus("");
 
     try {
-      const [source, negative] = await Promise.all([
-        loadImageSource(entry.src),
-        entry.negativeSrc ? loadImageSource(entry.negativeSrc).catch(() => undefined) : undefined,
-      ]);
-      // Prepared pairs already share the same canvas. Cropping each one could change its position.
-      const positive = negative ? source : await normalizeOpponentLogo(source);
+      const opponentLogo = await loadCatalogOpponentLogo(entry);
       if (requestId !== opponentLoadRequestRef.current) return;
-      setAssets((current) => ({ ...current, opponentLogo: { positive, negative } }));
+      setAssets((current) => ({ ...current, opponentLogo }));
     } catch {
       if (requestId !== opponentLoadRequestRef.current) return;
       setSelectedOpponentId(null);
@@ -3157,6 +3280,7 @@ export default function Home() {
     event.target.value = "";
     if (!file) return;
     const requestId = ++opponentLoadRequestRef.current;
+    saveDraftUpload(() => writeSessionDraft("opponent", null));
     const url = URL.createObjectURL(file);
     activeFixtureIdRef.current = null;
     setSelectedOpponentId(null);
@@ -3166,8 +3290,14 @@ export default function Home() {
 
     void loadImageSource(url)
       .then(normalizeOpponentLogo)
-      .then((positive) => {
+      .then(async (canvas) => {
+        const [positive, dataUrl] = await Promise.all([
+          canvasToImage(canvas),
+          encodeDraftImage(canvas).catch(() => null),
+        ]);
         if (requestId !== opponentLoadRequestRef.current) return;
+        if (dataUrl) saveDraftUpload(() => writeSessionDraft("opponent", dataUrl));
+        else setDraftStorageFailed(true);
         setAssets((current) => ({ ...current, opponentLogo: { positive } }));
         setDownloadStatus(`„${file.name}“ wurde als Gegnerlogo übernommen.`);
       })
@@ -3180,6 +3310,7 @@ export default function Home() {
 
   function clearOpponentLogo() {
     opponentLoadRequestRef.current += 1;
+    saveDraftUpload(() => writeSessionDraft("opponent", null));
     activeFixtureIdRef.current = null;
     setSelectedOpponentId(null);
     setForm((current) => ({ ...current, opponentName: INITIAL_FORM.opponentName }));
@@ -3311,6 +3442,8 @@ export default function Home() {
 
     if (department === "general") {
       announcementImageRequestRef.current += 1;
+      setAnnouncementImageEditor(null);
+      saveDraftUpload(() => writeDraftPhoto("announcement", null));
       setAnnouncementForm({ ...INITIAL_ANNOUNCEMENT_FORM, design: announcementForm.design });
       setAnnouncementPageCount(2);
       setAnnouncementPage(1);
@@ -3327,9 +3460,11 @@ export default function Home() {
     });
     setPhotoMatchdayState(INITIAL_PHOTO_MATCHDAY_STATE);
     activeFixtureIdRef.current = null;
-    fixtureOverridesRef.current = {};
     setFixtureOverrides({});
     opponentLoadRequestRef.current += 1;
+    backgroundImageRequestRef.current += 1;
+    saveDraftUpload(() => writeSessionDraft("opponent", null));
+    saveDraftUpload(() => writeDraftPhoto("background", null));
     setSelectedOpponentId(null);
     setBackgroundEditorImage(null);
     setAssets((current) => ({
@@ -3499,6 +3634,7 @@ export default function Home() {
               label="Vorschauseite auswählen"
             />
           )}
+          {draftStorageFailed && <p className="input-warning" role="status">Der Entwurf konnte im Tab-Speicher nicht vollständig gespeichert oder wiederhergestellt werden.</p>}
           {downloadStatus && <p className="status-message" aria-live="polite">{downloadStatus}</p>}
         </section>
 
@@ -3643,7 +3779,7 @@ export default function Home() {
                   />
                 )}
               </div>
-              <p className="helper-text">Wähle ein vorhandenes Gegnerlogo oder lade ein eigenes hoch. Den Gegnernamen kannst du direkt darunter anpassen. {(postType === "result" || (postType === "matchday" && matchdayDesign === "photo")) ? "Das Hintergrundbild kannst du lokal zuschneiden und filtern." : ""} Eigene Bilder bleiben nur in dieser Browser-Sitzung.</p>
+              <p className="helper-text">Wähle ein vorhandenes Gegnerlogo oder lade ein eigenes hoch. Den Gegnernamen kannst du direkt darunter anpassen. {(postType === "result" || (postType === "matchday" && matchdayDesign === "photo")) ? "Das Hintergrundbild kannst du lokal zuschneiden und filtern." : ""} Eigene Bilder bleiben in diesem Browser-Tab gespeichert.</p>
             </div>
           )}
 
@@ -3792,7 +3928,7 @@ export default function Home() {
                       onEdit={editAnnouncementImage}
                       onRemove={() => {
                         announcementImageRequestRef.current += 1;
-                        updateAnnouncementForm("image", null);
+                        setAnnouncementImage(null);
                       }}
                     />
                   </div>
@@ -3900,7 +4036,7 @@ export default function Home() {
           format={{ width: FORMATS.post.width, height: announcementImageEditor.height, label: "Titelbild", short: isAnnouncementFlyer ? "Flyer" : "Seite 1" }}
           onApply={(image) => {
             announcementImageRequestRef.current += 1;
-            updateAnnouncementForm("image", image);
+            setAnnouncementImage(image);
             setAnnouncementImageEditor(null);
           }}
           onCancel={() => setAnnouncementImageEditor(null)}

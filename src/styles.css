@@ -467,11 +467,6 @@ label:has(input:focus-visible) .upload-box,
   gap: 12px;
 }
 
-.announcement-flyer-columns .announcement-text-actions button {
-  min-width: 28px;
-  padding-inline: 5px;
-}
-
 .announcement-flyer-overflow .primary-button {
   margin-top: 8px;
 }
@@ -571,12 +566,14 @@ textarea {
 }
 
 .announcement-text-actions {
+  --announcement-tool-width: 36px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 6px;
   border-bottom: 1px solid var(--line);
+  container: announcement-tools / inline-size;
 }
 
 .announcement-text-formats {
@@ -587,7 +584,8 @@ textarea {
 
 .announcement-text-actions button {
   position: relative;
-  min-width: 36px;
+  flex: none;
+  inline-size: var(--announcement-tool-width);
   min-height: 34px;
   padding: 0 7px;
   border: 0;
@@ -610,6 +608,21 @@ textarea {
 .announcement-text-formats button:last-child {
   border-start-end-radius: 2px;
   border-end-end-radius: 2px;
+}
+
+@container announcement-tools (width < 146px) {
+  .announcement-text-formats {
+    display: inline-grid;
+    grid-template-columns: repeat(2, var(--announcement-tool-width));
+  }
+
+  .announcement-text-formats button:nth-child(n + 3) {
+    border-block-start: 1px solid #8ca6d8;
+  }
+
+  .announcement-text-formats button:nth-child(3) {
+    border-inline-start: 0;
+  }
 }
 
 .announcement-text-formats button[data-format="paragraph"] {

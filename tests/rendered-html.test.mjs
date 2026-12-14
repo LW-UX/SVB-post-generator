@@ -112,7 +112,7 @@ test("keeps the approved opponent logo variants on matching canvases", async () 
 });
 
 test("keeps uploads local and supports every requested format", async () => {
-  const [page, editor, editorDialog, styles, readme, packageJson, workflow, viteConfig, opponentFiles] = await Promise.all([
+  const [page, editor, editorDialog, styles, readme, packageJson, workflow, viteConfig, opponentFiles, draftStorage] = await Promise.all([
     readFile(new URL("../src/App.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/image-editor.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/ImageEditorDialog.tsx", import.meta.url), "utf8"),
@@ -122,6 +122,7 @@ test("keeps uploads local and supports every requested format", async () => {
     readFile(new URL("../.github/workflows/deploy-pages.yml", import.meta.url), "utf8"),
     readFile(new URL("../vite.config.ts", import.meta.url), "utf8"),
     readdir(new URL("../src/assets/opponents", import.meta.url)),
+    readFile(new URL("../src/session-draft.ts", import.meta.url), "utf8"),
   ]);
 
   const normalizedOpponentFiles = opponentFiles.map((file) => file.normalize("NFC"));
@@ -154,8 +155,8 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(editor, /requestAnimationFrame|renderCache/);
   assert.match(page, /type Department = "football" \| "general" \| "certificate"/);
   assert.match(page, /type AnnouncementPageCount = 1 \| 2/);
-  assert.match(page, /useState<Department>\("football"\)/);
-  assert.match(page, /useState<AnnouncementPageCount>\(2\)/);
+  assert.match(page, /useState<Department>\(draft\?\.department \?\? "football"\)/);
+  assert.match(page, /useState<AnnouncementPageCount>\(draft\?\.announcementPageCount \?\? 2\)/);
   assert.match(page, /const INITIAL_ANNOUNCEMENT_FORM:[\s\S]*?title:\s*""[\s\S]*?subtitleBold:\s*""[\s\S]*?subtitleLight:\s*""[\s\S]*?secondHeadline:\s*""[\s\S]*?body:\s*""[\s\S]*?disclaimer:\s*""/);
   assert.match(page, /const ANNOUNCEMENT_PLACEHOLDERS = \{[\s\S]*?title:\s*"Überschrift"[\s\S]*?subtitleBold:\s*"Untere Zeile Bold"[\s\S]*?subtitleLight:\s*"Untere Zeile Light"[\s\S]*?secondHeadline:\s*"Überschrift"/);
   assert.match(page, /const ANNOUNCEMENT_FIELD_PLACEHOLDERS = \{[\s\S]*?subtitleBold:\s*"z\.B\.: Datum"[\s\S]*?subtitleLight:\s*"z\.B\.: Ort"/);
@@ -203,7 +204,10 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /function drawAnnouncementTitleSlide\(/);
   assert.match(page, /function drawAnnouncementSecondSlide\(/);
   assert.match(page, /function wrapCanvasText\(/);
-  assert.match(page, /for \(let size = 30; size >= 20; size -= 1\)/);
+  assert.match(page, /const ANNOUNCEMENT_BODY_SIZE = 32;/);
+  assert.match(page, /const ANNOUNCEMENT_MIN_CAROUSEL_BODY_SIZE = 24;/);
+  assert.match(page, /for \(let size = ANNOUNCEMENT_BODY_SIZE; size > ANNOUNCEMENT_MIN_CAROUSEL_BODY_SIZE; size -= 1\)/);
+  assert.match(page, /return layoutAtSize\(ANNOUNCEMENT_MIN_CAROUSEL_BODY_SIZE\);/);
   assert.match(page, /canvas\.width = format\.width \* scale/);
   assert.match(page, /context\.translate\(-\(renderedPage - 1\) \* format\.width, 0\)/);
   assert.match(page, /formatKey === "post"[\s\S]*?requestedPageCount[\s\S]*?: 1/s);
@@ -286,13 +290,12 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /findFixture/);
   assert.match(page, /getClubByLogoId/);
   assert.match(page, /getFixtureEditableValues/);
-  assert.match(page, /useState<FixtureOverrides>\(\{\}\)/);
+  assert.match(page, /useState<FixtureOverrides>\(draft\?\.fixtureOverrides \?\? \{\}\)/);
   assert.match(page, /setFixtureOverrides\(\{\}\)/);
   assert.match(page, /if \(!downloadStatus\) return;[\s\S]*?window\.setTimeout\([\s\S]*?setDownloadStatus\(""\);[\s\S]*?4000\)[\s\S]*?window\.clearTimeout\(timeoutId\)/);
   assert.match(page, /chooseHomeAway/);
   assert.match(page, /findFixture\(teamDesign, selectedOpponentEntry\.clubId, homeAway\)/);
   assert.match(page, /findFixture\(design, selectedOpponentEntry\.clubId, form\.homeAway\)/);
-  assert.doesNotMatch(page, /localStorage|sessionStorage|fetch\(/);
   assert.match(page, /Liga \/ Überschrift/);
   assert.match(page, /formatKey === "widescreen" \? 0\.38 : 0\.72/);
   assert.match(page, /Spieltag \/ Obere Zeile/);
@@ -410,8 +413,8 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /svb-generator-height/);
   assert.match(page, /https:\/\/fussball\.sportverein-bergheim\.de/);
   assert.match(page, /https:\/\/www\.sportverein-bergheim\.de/);
-  assert.doesNotMatch(page, /localStorage|sessionStorage|fetch\(/);
-  assert.doesNotMatch(editor, /localStorage|sessionStorage|fetch\(/);
+  assert.match(draftStorage, /window\.sessionStorage/);
+  assert.doesNotMatch(`${page}\n${editor}\n${draftStorage}`, /localStorage|indexedDB|fetch\(/);
   assert.match(packageJson, /"build:pages"/);
   assert.doesNotMatch(packageJson, /vinext|wrangler|drizzle|tailwind|cloudflare/i);
   assert.match(workflow, /actions\/deploy-pages@v4/);
