@@ -424,29 +424,30 @@ label:has(input:focus-visible) .upload-box,
   border-bottom: 0;
 }
 
-.announcement-page-count-row {
+.field-switch-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-  container: announcement-page-count / inline-size;
+  gap: 8px;
+  container: field-switch / inline-size;
 }
 
-.announcement-page-count-row .selector-options {
+.field-switch-row .selector-options {
   flex: none;
   grid-template-columns: repeat(2, max-content);
+  margin-inline-start: auto;
 }
 
-.announcement-page-count-row .selector-options button {
-  padding-inline: 3px;
+.field-switch-row .selector-options button {
+  padding-inline: 12px;
 }
 
-@container announcement-page-count (max-width: 252px) {
-  .announcement-page-count-row .field-label {
+@container field-switch (max-width: 252px) {
+  .field-switch-row .field-label {
     font-size: 11px;
     letter-spacing: 0.03em;
   }
 
-  .announcement-page-count-row .selector-options button {
+  .field-switch-row .selector-options button {
     font-size: 11px;
   }
 }

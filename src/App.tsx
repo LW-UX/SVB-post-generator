@@ -3400,7 +3400,7 @@ export default function Home() {
           {department === "football" && (
             <div className="form-section">
               <h3>Spielort</h3>
-              <div>
+              <div className="field-switch-row">
                 <span className="field-label">Heim / Auswärts</span>
                 <div className="selector-options compact">
                   <button type="button" className={form.homeAway === "home" ? "active" : ""} onClick={() => chooseHomeAway("home")}>Heim</button>
@@ -3600,7 +3600,7 @@ export default function Home() {
               {isPhotoAnnouncement ? (
                 <span className="field-label">2 Seiten</span>
               ) : (
-                <div className="announcement-page-count-row">
+                <div className="field-switch-row">
                   <span className="field-label">Umfang des Posts</span>
                   <div className="selector-options compact" role="group" aria-label="Umfang des Posts">
                     <button type="button" className={announcementPageCount === 1 ? "active" : ""} aria-pressed={announcementPageCount === 1} onClick={() => chooseAnnouncementPageCount(1)}>1 Seite</button>
