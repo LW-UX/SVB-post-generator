@@ -1709,7 +1709,7 @@ function getAnnouncementFlyerLayout(
   const { flyer } = form;
   const centered = flyer.columns === 1;
   const values = centered ? [getAnnouncementFlyerText(flyer)] : [flyer.left, flyer.right];
-  const columnGap = width * 0.06;
+  const columnGap = width * 0.03;
   const contentWidth = width - 2 * textInset;
   const columnWidth = centered ? contentWidth : (contentWidth - columnGap) / 2;
   const headingSize = centered ? 58 : 50;
