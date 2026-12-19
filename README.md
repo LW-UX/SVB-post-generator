@@ -84,7 +84,7 @@ Der Workflow unter `.github/workflows/deploy-pages.yml` veröffentlicht den Inha
 Der Generator lässt sich auch domainübergreifend in eine andere Website einbetten.
 
 ```html
-<iframe src="https://lw-ux.github.io/SVB-post-generator/"></iframe>
+<iframe src="https://lw-ux.github.io/SVB-post-generator/" allow="clipboard-write"></iframe>
 ```
 
 Eingaben, ausgewählte Optionen und übernommene Bilder werden im
@@ -96,6 +96,21 @@ komprimiert. Der Entwurf bleibt lokal im Browser.
 
 Die PNG- und PDF-Buttons lösen jeweils einen Browser-Download aus. Bei
 zweiseitigen Ankündigungen gibt es dafür die Buttons **PNG 1** und **PNG 2**.
+
+### SVB Style Kit für ChatGPT und Gemini
+
+Über **KI-Prompt kopieren** lässt sich ein Prompt mit der Adresse des
+Stilguides in ChatGPT oder Gemini einfügen. Die Angaben zum gewünschten
+Post kommen im Chat dazu. Wenn der Browser die Zwischenablage sperrt,
+zeigt der Generator den Prompt zum manuellen Kopieren an.
+
+`style-kit.html` wird beim Build aus `style-kit/guide.html` und dem
+Gegnerlogo-Katalog erzeugt. Die Links führen zu denselben Logos, die auch
+der Generator ausliefert. Die vier PNG-Beispiele in
+`public/style-kit-examples/` sind mit dem Canvas-Renderer erstellt und
+können bei Layoutänderungen aktualisiert werden. Die KI benötigt
+Webzugriff. Wenn sie verlinkte Bilder nicht als Referenz verwenden kann,
+kann die benötigte Originaldatei im Chat angehängt werden.
 
 ## Anpassung an das Vereinsdesign
 

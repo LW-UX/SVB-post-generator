@@ -111,6 +111,31 @@ test("keeps the approved opponent logo variants on matching canvases", async () 
   assert.equal(svbBlue.match(viewBox)[1], svbWhite.match(viewBox)[1], "SV Bergheim: viewBox");
 });
 
+test("publishes the style guide with accessible examples and both original logo variants", async () => {
+  const build = new URL("../pages-dist/", import.meta.url);
+  const guide = await readFile(new URL("style-kit.html", build), "utf8");
+  assert.match(guide, /<h1>SVB Style Kit<\/h1>/);
+  assert.doesNotMatch(guide, /OPPONENT_LOGOS|\/src\/assets\//);
+  for (const [, href] of guide.matchAll(/href="([^"]+)"/g)) {
+    await access(new URL(href, build));
+  }
+
+  const opponentSources = new URL("../src/assets/opponents/", import.meta.url);
+  const sourceNames = (await readdir(opponentSources))
+    .filter((name) => name.endsWith(".png") && name !== "SV Bergheim.png");
+  const rows = [...guide.matchAll(/<tr><th scope="row">.+?<\/th><td><a href="([^"]+)">Blau \(PNG\)<\/a><\/td><td><a href="([^"]+)">Weiß \(PNG\)<\/a>/g)];
+  assert.equal(rows.length, sourceNames.length);
+  const example = rows.find(([, blueLink]) => decodeURIComponent(blueLink).includes("TSV Schwabmünchen-"));
+  assert.ok(example, "TSV Schwabmünchen muss im Style Kit verlinkt sein.");
+  const [, blue, white] = example;
+  for (const [link, prefix] of [[blue, ""], [white, "negative/"]]) {
+    assert.deepEqual(
+      await readFile(new URL(link, build)),
+      await readFile(new URL(`${prefix}${encodeURIComponent("TSV Schwabmünchen.png")}`, opponentSources)),
+    );
+  }
+});
+
 test("keeps uploads local and supports every requested format", async () => {
   const [page, editor, editorDialog, styles, readme, packageJson, workflow, viteConfig, opponentFiles, draftStorage] = await Promise.all([
     readFile(new URL("../src/App.tsx", import.meta.url), "utf8"),
@@ -288,7 +313,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /venue: "Mößmann Sportanlage Hauptfeld"/);
   assert.match(page, /venueAddress: "Am Langen Berg 5, 86199 Augsburg"/);
   assert.match(page, /findFixture/);
-  assert.match(page, /getClubByLogoId/);
+  assert.match(page, /getOpponentLogoIdentity\(fileName\)/);
   assert.match(page, /getFixtureEditableValues/);
   assert.match(page, /useState<FixtureOverrides>\(draft\?\.fixtureOverrides \?\? \{\}\)/);
   assert.match(page, /setFixtureOverrides\(\{\}\)/);
@@ -325,7 +350,7 @@ test("keeps uploads local and supports every requested format", async () => {
   assert.match(page, /globalCompositeOperation = "source-in"/);
   assert.match(page, /import\.meta\.glob<string>\(/);
   assert.match(page, /\.\/assets\/opponents\/\*\.png/);
-  assert.match(page, /function createSearchVariants\(/);
+  assert.match(page, /createSearchVariants\(effectiveQuery\)/);
   assert.match(page, /function normalizeOpponentLogo\(/);
   assert.match(page, /function estimateOpaqueBackground\(/);
   assert.match(page, /function shouldRemoveLightLogoAreas\(/);

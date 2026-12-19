@@ -19,7 +19,8 @@ import {
   findFixture,
   getFixtureEditableValues,
 } from "./fixtures";
-import { getClubByLogoId } from "./club-database";
+import { createSearchVariants, getOpponentLogoIdentity } from "./opponent-logo-identity";
+import StyleKitPrompt from "./StyleKitPrompt";
 import {
   CERTIFICATE_FORMAT,
   INITIAL_CERTIFICATE_FORM,
@@ -137,32 +138,6 @@ const OPPONENT_NEGATIVE_LOGO_FILES = import.meta.glob<string>(
   { eager: true, query: "?url", import: "default" },
 );
 
-function germanTransliteration(value: string) {
-  return value
-    .replaceAll("ä", "ae")
-    .replaceAll("ö", "oe")
-    .replaceAll("ü", "ue")
-    .replaceAll("ß", "ss");
-}
-
-function basicSearchValue(value: string) {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replaceAll("ß", "ss")
-    .toLocaleLowerCase("de")
-    .trim();
-}
-
-function createSearchVariants(value: string) {
-  const normalized = value.normalize("NFC").toLocaleLowerCase("de").trim();
-  return Array.from(new Set([
-    normalized,
-    basicSearchValue(normalized),
-    germanTransliteration(normalized),
-  ]));
-}
-
 function createOpponentCatalog(): OpponentCatalogEntry[] {
   const negativeSources = new Map(
     Object.entries(OPPONENT_NEGATIVE_LOGO_FILES).map(([path, src]) => [
@@ -173,16 +148,11 @@ function createOpponentCatalog(): OpponentCatalogEntry[] {
   return Object.entries(OPPONENT_LOGO_FILES)
     .map(([path, src]) => {
       const fileName = path.slice(path.lastIndexOf("/") + 1).normalize("NFC");
-      const name = fileName.replace(/\.png$/i, "");
-      const id = germanTransliteration(basicSearchValue(name))
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      const club = getClubByLogoId(id);
-      const displayName = club?.name ?? name;
+      const { id, name, displayName, clubId } = getOpponentLogoIdentity(fileName);
       const isSvb = id === "sv-bergheim";
       return {
         id,
-        clubId: club?.id,
+        clubId,
         name: displayName,
         searchVariants: Array.from(new Set([
           ...createSearchVariants(displayName),
@@ -3486,6 +3456,7 @@ export default function Home({ session }: { session: Awaited<ReturnType<typeof r
             <button type="button" className={department === "certificate" ? "active" : ""} onClick={() => chooseDepartment("certificate")}>Urkunde</button>
           </div>
         </div>
+        <StyleKitPrompt />
       </section>
 
       <div className="studio-grid">
